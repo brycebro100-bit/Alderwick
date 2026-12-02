@@ -124,12 +124,10 @@ func open_action(t,id):
 			if id=="helpers": t.open_helper_panel(-1)
 			if id=="workflow": t.open_workflow_picker()
 		"memory","history": t.screens[id].open_for(resident)
-		"quests","jobs": t.open_log(id)
 		"dashboard": t.screens.widgets.open()
-		"skills","brain","report","layouts","media","phone","inbox","catalog": t.screens[id].open()
+		"skills","brain","report","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
 		"connections": t.screens.connectors.open()
 		"setup": t.open_setup()
-		"features": t.open_features()
 		"save":
 			t.w.save_game()
 			t.menu.say("Game saved")

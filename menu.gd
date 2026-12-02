@@ -220,7 +220,7 @@ func activate(id):
 			close()
 			match id:
 				"chat": town.town_chat.open(-1)
-				"quests": town.open_log("quests")
+				"quests": town.screens.quests.open()
 				"desk": town.change_view(town.explorer.View.ATLAS)
 		"play","resume":
 			close()

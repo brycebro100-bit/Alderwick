@@ -60,11 +60,6 @@ var model_resident = -1
 var question_permission = null
 var question_resident = -1
 var workflow_picker: FileDialog
-var quest_picker: FileDialog
-var quest_index = 0
-var job_index = 0
-var shown_id = 0
-var held_job = 0
 var away_since = -1.0     # stays negative in console, scheduled and editor runs, which are not the player's visit
 
 func player_visit():
@@ -74,7 +69,6 @@ func player_visit():
 func _exit_tree():
 	# Only a game that held the workspace and loaded the town records when it closed.
 	if away_since>=0: TownReport.mark_seen(Time.get_unix_time_from_system()*1000.0)
-var log_note = ""
 var removing = null   # the connector or schedule that a second X press removes
 var reader_body = RichTextLabel.new()
 var reader_mode = ""
@@ -84,8 +78,6 @@ var card_seen = null      # the approval card on screen, and when it first appea
 var card_since = 0
 var reader_seen = 0       # what the open reader last showed, and since when
 var reader_since = 0
-var feature_pick = null   # id of the selected row on the Features screen
-var feature_notice = ""
 var autosave = 0.0
 var workspace_lease: TCPServer
 const BACKGROUND_MARK = "user://core-native/background-check"
@@ -94,7 +86,9 @@ const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":p
 	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd"),
 	"memory":preload("res://modules/screens/memory.gd"),"skills":preload("res://modules/screens/skills.gd"),
 	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
-	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd")}
+	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
+	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
+	"features":preload("res://modules/screens/features.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -233,27 +227,6 @@ func _ready():
 			if task_note=="": task_note = "The Orchestrator is on it."
 			task_mode = "task"
 			task_edit.hide()
-			return
-		if task_mode=="steps":
-			var kept = starnet.quest_refresh.set_steps(text)
-			task_mode = "task"
-			task_edit.hide()
-			open_log("quests")
-			log_note = "Steps saved." if kept else "Could not save the steps."
-			return
-		if task_mode=="goal":
-			var saved = starnet.quest_refresh.set_goal(text)
-			task_mode = "task"
-			task_edit.hide()
-			open_log("quests")
-			log_note = ("Goal cleared." if text.strip_edges()=="" else "Goal saved.") if saved else "Could not save the goal."
-			return
-		if task_mode=="send_back":
-			var problem = starnet.decide_job(held_job,"back",text)
-			task_mode = "task"
-			task_edit.hide()
-			open_log("jobs")
-			log_note = problem if problem!="" else "Sent back."
 			return
 		if task_mode=="orch_answer":
 			task_note = "Answer sent." if starnet.answer_question(question_resident,text,question_permission) else "That question is no longer active."
@@ -527,9 +500,7 @@ func click(id):
 			orch_schedule_id = entries[index].id
 	elif id.begins_with("pick:") or id.begins_with("toggle:"):
 		var row_id = id.substr(id.find(":")+1)
-		feature_pick = row_id
-		feature_notice = ""
-		if id.begins_with("toggle:"): toggle_feature(row_id)
+		screens.features.choose(row_id,id.begins_with("toggle:"))
 	ui.queue_redraw()
 
 # Full-screen view of a resident's live PC (same renderer as the desk monitors).
@@ -626,7 +597,6 @@ var setup_task = 0            # which first task is chosen
 var setup_note = ""
 var setup_resume = false      # reopen the guide when the AI setup page closes
 var setup_shown = false
-var start_over_armed = false
 
 ## Adds a resident as one of StarNet's classes. Returns "" or the reason it could not.
 func recruit_class(class_id,chosen=""):
@@ -897,17 +867,6 @@ func setup_entry(text):
 			else: setup_note = problem
 	open_setup(setup_note)
 
-func open_setup_row():
-	open_setup()
-	return ""
-
-func start_over():
-	if not start_over_armed:
-		start_over_armed = true
-		return "This saves a backup of your town, then clears it the next time Alderwick starts: the town, factory, dashboard, memories, skills, second brain and jobs. Your keys, connectors, spending history and the residents' work files stay. Choose Start over again to confirm."
-	start_over_armed = false
-	return "Close and reopen Alderwick to start over. A backup is saved first, and the setup guide runs again." if starnet.guide.request_fresh() else "It could not be requested."
-
 func orch_buttons():
 	var target = starnet.console_resident()
 	var onoff = func(value): return "on" if value else "off"
@@ -1149,197 +1108,6 @@ func open_model_editor(resident_id):
 	task_edit.grab_focus()
 	task_edit.select_all()
 
-func open_log(mode):
-	removing = null
-	log_note = ""
-	quest_index = 0
-	job_index = 0
-	reader_mode = mode
-	reader_body.show()
-	ui.queue_redraw()
-
-func quest_entries():
-	var rows = starnet.quests.items.duplicate()
-	rows.reverse()
-	return rows.filter(func(row): return row.status=="proposed")+rows.filter(func(row): return row.status=="open")+rows.filter(func(row): return row.status=="done")
-
-func quest_reader_copy():
-	var rows = quest_entries()
-	var body = "No quests yet. Press I to import one, or ask a resident to add one."
-	if not starnet.quests.ready: body = "The quest log could not be read."
-	var planner = starnet.quest_refresh
-	var hint = "I   Import quest     T   Goal     A   Planner %s     Esc   Close" % ("off" if planner.state.on else "on")
-	var subtitle = "%d open · %d suggested" % [rows.filter(func(row): return row.status=="open").size(),rows.filter(func(row): return row.status=="proposed").size()]
-	shown_id = 0
-	if not rows.is_empty():
-		quest_index = clampi(quest_index,0,rows.size()-1)
-		var row = rows[quest_index]
-		shown_id = row.id
-		subtitle += " · %d of %d" % [quest_index+1,rows.size()]
-		var contract = {"run":"a task bound to it ends normally","artifact":"the file files/%s is written" % row.key,"connector":"connector %s is available" % row.key,
-			"skill":"skill %s is enabled" % row.key,"attest":"you confirm it","fact":"a resident saves a memory containing \"%s\"" % row.key}[row.type]
-		body = "#%d %s\n%s · for %s · added by %s\nCompletes when %s.\n%s" % [row.id,row.title,row.status.capitalize(),
-			row.resident if row.resident!="" else "the town",row.by if row.by!="" else "you",contract,row.desc]
-		for step in row.steps: body += "\n%s %s. %s %s" % ["✓" if step.done else "·",step.key,step.label,step.note]
-		if row.pending: body += "\n\nProposed as finished:\n"+row.evidence
-		if row.note!="": body += "\n\n"+row.note
-		if row.status=="open":
-			hint = "↑ / ↓   Browse     X   Dismiss     "+hint
-			if row.type=="attest": hint = "Enter   Confirm done     "+("N   Not finished     " if row.pending else "")+hint
-		elif row.status=="proposed": hint = "Enter   Accept     X   Decline     ↑ / ↓   Browse     "+hint
-	var about = "Town planner: %s" % ("on, each look spends from your budget" if planner.state.on else "off")
-	if not planner.ready: about = "The planner's saved state could not be read."
-	if planner.state.goal!="":
-		about += "\nYour goal: %s\nT   Change goal     S   Set steps" % planner.state.goal
-		var steps = planner.state.steps
-		if not steps.is_empty():
-			var finished = steps.filter(func(step): return step.done).size()
-			about += "\n%d of %d steps done (%d%%)     F   Current step done     B   Take one back" % [finished,steps.size(),finished*100/steps.size()]
-			var current = planner.current_step().get("id","")
-			for step in steps: about += "\n%s %s" % ["✓" if step.done else ("▶" if step.id==current else "·"),step.text]
-	elif planner.state.northStar!="": about += "\nIt guesses your goal is: %s\nG   Yes, that is it     R   No     T   Say it yourself" % planner.state.northStar
-	else: about += "\nNo goal yet. Press T to set one."
-	if planner.latest()!="": about += "\nLast: "+planner.latest()
-	body = about+"\n\n"+body
-	if log_note!="": body = log_note+"\n\n"+body
-	var more = []
-	if planner.state.goal!="":
-		more.append("S   Set steps")
-		if not planner.state.steps.is_empty(): more.append_array(["F   Current step done","B   Take one back"])
-	elif planner.state.northStar!="": more.append_array(["G   Yes, that is it","R   No"])
-	return {"title":"Quest log","subtitle":subtitle,"body":body,"hint":hint,"more":"     ".join(PackedStringArray(more))}
-
-func job_reader_copy():
-	var rows = starnet.line_jobs.items.duplicate()
-	rows.reverse()
-	var body = "No workflow has run yet."
-	if not starnet.line_jobs.ready: body = "The job records could not be read."
-	var hint = "Esc   Close"
-	var subtitle = "%d waiting for you" % rows.filter(func(row): return row.status=="held").size()
-	shown_id = 0
-	if not rows.is_empty():
-		job_index = clampi(job_index,0,rows.size()-1)
-		var row = rows[job_index]
-		shown_id = row.id
-		subtitle += " · %d of %d" % [job_index+1,rows.size()]
-		body = "%s · %s\n%s" % [row.name,row.status.capitalize(),row.note]
-		for i in row.steps.size(): body += "\n%d. %s · %s · $%.4f" % [i+1,row.steps[i].resident,row.steps[i].status,float(row.steps[i].usd)]
-		if row.carry!="": body += "\n\nWork:\n"+row.carry
-		if row.status=="held":
-			body += "\n\nReviewer:\n"+row.feedback
-			hint = "Enter   Approve and continue     B   Send back     X   Drop     ↑ / ↓   Browse     Esc   Close"
-		else: hint = "↑ / ↓   Browse     Esc   Close"
-	if log_note!="": body = log_note+"\n\n"+body
-	return {"title":"Workflow jobs","subtitle":subtitle,"body":body,"hint":hint}
-
-func import_quest():
-	if quest_picker==null:
-		quest_picker = FileDialog.new()
-		quest_picker.title = "Import a quest"
-		quest_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		quest_picker.access = FileDialog.ACCESS_FILESYSTEM
-		quest_picker.add_filter("*.json","Quest")
-		add_child(quest_picker)
-		quest_picker.file_selected.connect(func(path):
-			var file = FileAccess.open(path,FileAccess.READ)
-			if file==null or file.get_length()>65536:
-				log_note = "Choose a readable quest JSON file under 64 KB."
-				return
-			var definition = JSON.parse_string(file.get_as_text().trim_prefix("\ufeff"))
-			if not definition is Dictionary:
-				log_note = "Choose a quest JSON object."
-				return
-			var resident = str(definition.get("resident",""))
-			if resident!="":
-				var found = starnet.find_resident(resident)
-				if found<-1:
-					log_note = "Resident not found."
-					return
-				resident = starnet.name_of(found)
-			definition.type = definition.get("contract","attest")
-			var made = starnet.quests.mint(definition,resident,"")
-			log_note = made.get("error","Quest added.")
-		)
-	quest_picker.popup_centered_ratio(0.7)
-
-## Keys for the quest log and job reader. Returns false for keys they leave to the shared handling.
-func log_key(code):
-	if code in [KEY_UP,KEY_DOWN]:
-		removing = null
-		log_note = ""
-		var direction = -1 if code==KEY_UP else 1
-		if reader_mode=="quests": quest_index = maxi(0,quest_index+direction)
-		else: job_index = maxi(0,job_index+direction)
-		return true
-	if reader_mode=="quests":
-		match code:
-			KEY_I: import_quest()
-			KEY_S:
-				var planned = starnet.quest_refresh.state
-				if planned.goal=="": log_note = "Press T to set a goal first."
-				else:
-					reader_body.hide()
-					reader_body.clear()
-					task_mode = "steps"
-					task_edit.placeholder_text = "Up to 8 steps toward your goal, separated by ;  then press Enter"
-					task_edit.text = "; ".join(PackedStringArray(planned.steps.map(func(step): return step.text)))
-					task_edit.show()
-					task_edit.grab_focus()
-			KEY_F: log_note = "Step marked done." if starnet.quest_refresh.mark_step(true) else ""
-			KEY_B: log_note = "Step reopened." if starnet.quest_refresh.mark_step(false) else ""
-			KEY_G: log_note = "Goal confirmed." if starnet.quest_refresh.confirm_goal() else ""
-			KEY_R: log_note = "Guess rejected." if starnet.quest_refresh.reject_goal() else ""
-			KEY_T:
-				reader_body.hide()
-				reader_body.clear()
-				task_mode = "goal"
-				task_edit.placeholder_text = "What are you working toward? Press Enter to save, or save it empty to clear it"
-				var planner = starnet.quest_refresh.state
-				task_edit.text = planner.goal if planner.goal!="" else planner.northStar
-				task_edit.show()
-				task_edit.grab_focus()
-			KEY_A: log_note = starnet.toggle_auto_quests()
-			KEY_ENTER,KEY_KP_ENTER:
-				if starnet.quests.accept(shown_id): log_note = "Quest accepted."
-				else: log_note = "Quest completed." if starnet.quests.confirm(shown_id,true) else ""
-			KEY_N: log_note = "Marked as not finished." if starnet.quests.confirm(shown_id,false) else ""
-			KEY_X:
-				var mark = "quest-%d" % shown_id
-				if removing!=mark:
-					removing = mark
-					log_note = "Press X again to dismiss this quest."
-				else:
-					removing = null
-					log_note = "Quest dismissed." if starnet.quests.dismiss(shown_id) else ""
-			_: return false
-		return true
-	match code:
-		KEY_ENTER,KEY_KP_ENTER:
-			if starnet.line_jobs.find(shown_id).get("status")=="held":
-				log_note = starnet.decide_job(shown_id,"approve")
-				if log_note=="": log_note = "Approved."
-		KEY_B:
-			if starnet.line_jobs.find(shown_id).get("status")=="held":
-				held_job = shown_id
-				reader_body.hide()
-				reader_body.clear()
-				task_mode = "send_back"
-				task_edit.placeholder_text = "What should change? Press Enter to send the work back"
-				task_edit.text = ""
-				task_edit.show()
-				task_edit.grab_focus()
-		KEY_X:
-			var mark = "job-%d" % shown_id
-			if removing!=mark:
-				removing = mark
-				log_note = "Press X again to drop this job."
-			else:
-				removing = null
-				log_note = starnet.decide_job(shown_id,"drop")
-				if log_note=="": log_note = "Job dropped."
-		_: return false
-	return true
-
 func ask_catalog(mode,placeholder,text,secret=false):
 	if (mode.begins_with("setup_") or mode=="newres_answer") and input_prior_orch==null:
 		input_prior_orch = orch_open
@@ -1353,184 +1121,21 @@ func ask_catalog(mode,placeholder,text,secret=false):
 	task_edit.show()
 	task_edit.grab_focus()
 
-const KIND_NAMES = {"shell":"Shell commands","mcp":"MCP tools","api":"Web API requests","images":"Image service","read":"Read-only data",
-	"browser":"Browser","desktop":"Desktop control","gmail":"Gmail","speech":"Speech files"}
-
-func open_features():
-	removing = null
-	feature_pick = null
-	feature_notice = ""
-	reader_mode = "features"
-	reader_body.show()
-	ui.queue_redraw()
-
-func feature(id,name,on,detail,action=null,verb=""):
-	return {"id":id,"name":name,"on":on,"detail":detail,"action":action,"verb":verb if verb!="" else ("Turn off" if on else "Turn on")}
-
-## Everything the player has to opt into. A new capability is one more row here; "action" returns the note to show.
-func feature_rows():
-	var planner = starnet.quest_refresh
-	var rows = [
-		feature("webhooks","Webhooks",starnet.ai.webhooks=="on","Other programs on this PC can start scheduled workflows.",starnet.toggle_webhooks),
-		feature("read_aloud","Read aloud",starnet.ai.read_aloud=="on","A Windows voice reads finished replies.",starnet.toggle_read_aloud),
-		feature("planner","Town planner",planner.ready and planner.state.on,"Suggests quests; each look spends from your model budget." if planner.ready else "Its saved state could not be read.",
-			starnet.toggle_auto_quests if planner.ready else null)]
-	if not starnet.connectors.readable:
-		rows.append(feature("connectors","Connectors",false,"The connector settings could not be read."))
-	else:
-		var found = starnet.connectors.summaries()
-		var kinds = ["shell","mcp","api","images","read"]
-		for row in found:
-			if not starnet.Channels.KINDS.has(row.kind) and row.kind not in kinds: kinds.append(row.kind)
-		for kind in kinds:
-			var title = KIND_NAMES.get(kind,str(kind).capitalize())
-			var matching = found.filter(func(row): return row.kind==kind)
-			if matching.is_empty(): rows.append(feature("kind-"+kind,title,false,"None added."))
-			for row in matching: rows.append(connector_feature(row,title))
-		var channels = found.filter(func(row): return starnet.Channels.KINDS.has(row.kind))
-		if channels.is_empty(): rows.append(feature("channels","Message channels",false,"None added."))
-		for row in channels:
-			rows.append(connector_feature(row,starnet.Channels.platform(row.kind)+" channel"))
-			if row.has("autoSend"):
-				rows.append(feature("auto-"+row.id,"Replies by itself · "+row.name,row.enabled,"Up to %d an hour without asking you.%s" % [row.autoSend,"" if row.enabled else " Channel is off."],
-					stop_channel_flag.bind(row.id,"auto_send"),"Turn off"))
-			if row.get("live",false):
-				rows.append(feature("live-"+row.id,"Live checking · "+row.name,row.enabled,"Reads the channel every few seconds."+("" if row.enabled else " Channel is off."),
-					stop_channel_flag.bind(row.id,"live"),"Turn off"))
-	# While remote access is on, its connection details come first so they are on screen.
-	var access = access_rows()
-	if starnet.remote.running(): rows = access+rows
-	else: rows.append_array(access)
-	var loops = starnet.wall_schedules.items.filter(func(item): return item.has("loop"))
-	if loops.is_empty(): rows.append(feature("loops","Loops",false,"None scheduled."))
-	for item in loops:
-		var over = item.loop.get("over","")
-		var detail = "Round %d of %d, $%.2f of $%.2f spent." % [int(item.loop.runs),int(item.loop.max),item.loop.spent,item.loop.usd]
-		rows.append(feature("loop-%d" % int(item.id),"Loop · "+str(item.name),over=="" and not item.paused,detail+(" Ended: "+over if over!="" else ""),
-			toggle_loop.bind(int(item.id),item.paused) if over=="" else null,"Resume" if item.paused else "Pause"))
-	return rows
-
-## Remote access, dictation, files from channels and connector sign-in.
-func access_rows():
-	var remote = starnet.remote
-	var rows = [feature("setup_guide","Setup guide",starnet.guide.done(),"Name, AI, a few questions, a job for each resident and a first task. Safe to run again.",open_setup_row,"Open guide"),
-		feature("start_over","Start over",false,"Saves a backup, then clears the town at the next start and runs the guide again. Keys and spending history stay.",start_over,"Start over"),
-		feature("remote","Remote access",remote.running(),"Anyone with the token who can reach it can start tasks and approve actions.",remote.toggle),
-		feature("remote_network","Remote access on your network",remote.network,"Off: this PC only. Change it while remote access is off.",remote.toggle_network,"This PC only" if remote.network else "Use network")]
-	rows.append(feature("remote_anywhere","Remote access from anywhere (Tailscale)",remote.anywhere,"Needs Tailscale on this PC and on your phone, signed in to the same account. Only your own devices can connect. Change it while remote access is off.",remote.toggle_anywhere,"Stop using Tailscale" if remote.anywhere else "Use Tailscale"))
-	rows.append(feature("phone","Phone link (QR code)",remote.phone_link()!="","Scan it with your phone's camera. The code holds the token, so show it only to yourself.",screens.phone.open,"Show QR code"))
-	# The token and certificate fingerprint must be readable in full, so each long one gets its own rows.
-	for line in remote.details():
-		var half = 60
-		for start in range(0,line.length(),half):
-			rows.append(feature("remote-info-%d" % rows.size(),"Connect with" if start==0 else "…",true,line.substr(start,half)))
-	rows.append(feature("dictation","Dictation",starnet.ai.get("dictation","")=="on","Hold F9 in a text box. The words go into the box for you to send.",starnet.dictation.toggle))
-	var saved = starnet.media_files().size()
-	rows.append(feature("media","Files from channels",saved>0,"%d saved. Residents get one only when you copy it." % saved,screens.media.open if saved>0 else null,"Open"))
-	if not starnet.connectors.readable: return rows
-	for row in starnet.connectors.summaries():
-		if not row.get("oauth",false): continue
-		var done = starnet.signed_in(row.id)
-		rows.append(feature("signin-"+row.id,"Sign-in · "+row.name,done,"Signed in." if done else "Not signed in.",starnet.start_sign_in.bind(row.id),"Sign in again" if done else "Sign in"))
-	var status = starnet.sign_in_status()
-	if not status.is_empty():
-		var waiting = status.state=="waiting"
-		rows.append(feature("signin-status","Sign-in progress",waiting,str(status.message)+(" At "+str(status.server) if waiting else ""),starnet.open_sign_in if waiting else null,"Open browser"))
-		if waiting: rows.append(feature("signin-cancel","Stop signing in",true,"Closes the waiting sign-in.",starnet.cancel_sign_in,"Cancel"))
-	return rows
-
-func connector_feature(row,title):
-	return feature("connector-"+row.id,title+" · "+row.name,row.enabled,"For "+", ".join(PackedStringArray(row.residents))+".",
-		func():
-			var problem = starnet.connectors.set_enabled(row.id,not row.enabled)
-			return problem if problem!="" else ("Connector disabled." if row.enabled else "Connector enabled."))
-
-## Removes one automatic behaviour from a saved channel. Importing its file again is the only way to turn it back on.
-func stop_channel_flag(id,key):
-	if not starnet.connectors.items.has(id): return "Unknown connector."
-	var updated = starnet.connectors.items.duplicate()
-	updated[id] = updated[id].duplicate()
-	updated[id].erase(key)
-	var problem = starnet.connectors.save(updated)
-	if problem!="": return problem
-	if key=="auto_send":
-		for item in starnet.drafts.items.duplicate():
-			if item.connector==id and item.get("auto",false): starnet.drafts.update(item.id,{"auto":false})
-	return "Turned off. Import the connector file again to turn it back on."
-
-func toggle_loop(id,paused):
-	starnet.toggle_schedule({"id":"wall-%d" % id,"paused":paused})
-	return starnet.routine_edit_note
-
-func toggle_feature(id):
-	for row in feature_rows():
-		if row.id==id and row.action!=null:
-			feature_notice = str(row.action.call())
-			return
-
-func selected_feature(rows):
-	if rows.is_empty(): return -1
-	if feature_pick==null: return 0
-	return rows.map(func(row): return row.id).find(feature_pick)
-
-func feature_key(code):
-	var rows = feature_rows()
-	var index = selected_feature(rows)
-	if code in [KEY_UP,KEY_DOWN]:
-		feature_notice = ""
-		start_over_armed = false
-		if not rows.is_empty(): feature_pick = rows[clampi(index+(-1 if code==KEY_UP else 1),0,rows.size()-1)].id
-	elif index>=0:
-		feature_pick = rows[index].id
-		toggle_feature(feature_pick)
-
-func feature_reader_copy():
-	var rows = feature_rows()
-	return {"title":"Features","subtitle":"%d of %d on · nothing here is needed to play" % [rows.filter(func(row): return row.on).size(),rows.size()],
-		"body":"","rows":rows,"hint":"↑ / ↓   Select     Enter   Switch selected     Esc   Close"}
-
-func draw_features(r,rows,top,bottom):
-	if feature_notice!="":
-		label(r.position.x+30,top+fs(14),feature_notice,fs(14),"ffc65e",null,r.size.x-60)
-	top += fs(14)+14
-	var row_height = fs(15)+fs(13)+20
-	var fit = maxi(1,int((bottom-top)/row_height))
-	var index = selected_feature(rows)
-	var first = clampi(index-fit+1,0,maxi(0,rows.size()-fit))
-	# Wide enough for the longest verb on any row.
-	var button_width = rows.reduce(func(widest,row): return maxf(widest,bold.get_string_size(row.verb,HORIZONTAL_ALIGNMENT_LEFT,-1,fs(14)).x),0.0)+30
-	for i in range(first,mini(first+fit,rows.size())):
-		var row = rows[i]
-		var box = Rect2(r.position.x+20,top+(i-first)*row_height,r.size.x-40,row_height-4)
-		panel(box,"16303b" if i==index or hover=="pick:"+row.id else "10232d",6,"5ef2ff" if i==index else "")
-		tag(box,"pick:"+row.id)
-		label(box.position.x+12,box.position.y+box.size.y/2+fs(15)*0.35,"ON" if row.on else "OFF",fs(15),"6dffb0" if row.on else MUTED,bold)
-		var room = box.size.x-button_width-110
-		label(box.position.x+76,box.position.y+fs(15)+5,row.name,fs(15),INK,bold,room)
-		label(box.position.x+76,box.position.y+fs(15)+fs(13)+11,row.detail,fs(13),MUTED,sans,room)
-		if row.action!=null: button_bar([[row.verb,"toggle:"+row.id]],box.end.x-button_width,box.position.y+(box.size.y-fs(14)-14)/2,button_width)
-	if rows.size()>fit:
-		label(r.position.x+30,bottom+fs(12)-2,"Rows %d–%d of %d" % [first+1,mini(first+fit,rows.size()),rows.size()],fs(12),MUTED,mono)
-
 func draw_reader():
 	var interview = reader_mode in ["newres","setup"]
 	if interview and (reader_body.visible or (task_edit.visible and input_prior_orch!=null)) and menu.state=="":
 		interview_view.draw(self)
 		return
 	if not reader_body.visible: return
+	var screen = screens.get(reader_mode)
+	if not screen: return
 	hits.clear()
 	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.86))
 	var wd = minf(1000,size.x-80)
 	var r = Rect2((size.x-wd)/2,24,wd,size.y-48)
 	panel(r,"10242df9",14,"45626a")
 	panel(Rect2(r.position,Vector2(wd,87)),"19343b",12)
-	var screen = screens.get(reader_mode)
-	var copy
-	match reader_mode:
-		"quests": copy = quest_reader_copy()
-		"jobs": copy = job_reader_copy()
-		"features": copy = feature_reader_copy()
-		_: copy = screen.copy()
+	var copy = screen.copy()
 	label(r.position.x+28,r.position.y+43,copy.title,31,INK,serif,wd-260)
 	if explorer.mode!=explorer.View.ATLAS:
 		chip(Rect2(r.end.x-210,r.position.y+16,105,34),"Minimize","minimize_reader")
@@ -1551,9 +1156,9 @@ func draw_reader():
 	var top = r.position.y+98
 	reader_body.position = Vector2(r.position.x+30,top)
 	reader_body.size = Vector2.ZERO if copy.has("rows") else Vector2(wd-60,buttons_top-top-10)
-	var aside = screen.aside(r,top) if screen else 0
+	var aside = screen.aside(r,top)
 	if aside>0: reader_body.size.x = wd-60-aside-24
-	if copy.has("rows"): draw_features(r,copy.rows,top,buttons_top-fs(12)-8)
+	if copy.has("rows"): screen.draw_rows(r,copy.rows,top,buttons_top-fs(12)-8)
 	if reader_body.text!=copy.body:
 		reader_body.text = copy.body
 		if copy.body!="": reader_body.scroll_to_line(0)
@@ -1859,20 +1464,12 @@ func _input(e):
 			# The text itself keeps the mouse, so the wheel and its scroll bar work.
 			if reader_mode!="features" and reader_body.get_global_rect().has_point(e.position): return
 			if reader_mode=="features" and e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-				feature_key(KEY_UP if e.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_DOWN)
+				screens.features.key(KEY_UP if e.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_DOWN)
 			overlay_mouse(e)
 		if e is InputEventKey and e.pressed and (not e.echo or e.keycode in [KEY_UP,KEY_DOWN]):
 			var screen = screens.get(reader_mode)
 			if screen and e.keycode in screen.keys():
 				screen.key(e.keycode)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="features" and e.keycode in [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER,KEY_F]:
-				if e.keycode==KEY_F:
-					reader_body.hide()
-					reader_body.clear()
-				else: feature_key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
@@ -1886,14 +1483,9 @@ func _input(e):
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
-			if reader_mode in ["quests","jobs"] and log_key(e.keycode):
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			match e.keycode:
-				KEY_M,KEY_K,KEY_J,KEY_L,KEY_ESCAPE:
-					reader_body.hide()
-					reader_body.clear()
+			if e.keycode in [KEY_M,KEY_K,KEY_J,KEY_L,KEY_ESCAPE]:
+				reader_body.hide()
+				reader_body.clear()
 			get_viewport().set_input_as_handled()
 		return
 	if orch_open:
@@ -1921,11 +1513,11 @@ func _input(e):
 					if starnet.workflow_active(): starnet.workflow.cancel(starnet)
 					else: starnet.cancel_run(-1)
 				KEY_W: open_workflow_picker()
-				KEY_Q: open_log("quests")
+				KEY_Q: screens.quests.open()
 				KEY_F6: open_helper_panel(-1)
-				KEY_H: open_log("jobs")
+				KEY_H: screens.jobs.open()
 				KEY_L: screens.connectors.open()
-				KEY_F: open_features()
+				KEY_F: screens.features.open()
 				KEY_I: screens.inbox.open()
 				KEY_G: task_note = starnet.cycle_engine(-1)
 				KEY_A: task_note = starnet.toggle_read_aloud()
@@ -2222,7 +1814,7 @@ func field_input(e):
 				"buildexit": w.factory.build_mode = false
 				"resume_reader": restore_panel()
 				"chat": town_chat.open(walking_menu.contact(self))
-				"quests": open_log("quests")
+				"quests": screens.quests.open()
 				"console":
 					orch_open = true
 					explorer.release_mouse()
