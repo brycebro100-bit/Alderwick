@@ -11,8 +11,6 @@ const Connectors = preload("res://resident_connectors.gd")
 const Channels = preload("res://channels.gd")
 const Mcp = preload("res://mcp_connector.gd")
 const Images = preload("res://image_connector.gd")
-const Analysis = preload("res://image_analysis.gd")
-const Documents = preload("res://doc_reader.gd")
 const Request = preload("res://web_request.gd")
 const Shell = preload("res://shell_job.gd")
 const ShellSession = preload("res://shell_session.gd")
@@ -22,13 +20,7 @@ const Desktop = preload("res://desktop_control.gd")
 const QuestRefresh = preload("res://quest_refresh.gd")
 const Accounts = preload("res://account_tools.gd")
 const OAuth = preload("res://mcp_oauth.gd")
-const MAX_READ = 65536
-const MAX_WRITE = 262144
-# Searching runs on the game's own thread, so it is bounded by what it reads as well as by what it returns.
-const SEARCH_FILES = 500
-const SEARCH_BYTES = 4194304
-const SEARCH_DEPTH = 8
-const SEARCH_HITS = 50
+const Files = preload("res://file_tools.gd")
 const MAX_WEB_TEXT = 8000
 const CHECKLIST_ITEMS = 30
 const CHECKLIST_MARKS = {"pending":"[ ]","in_progress":"[>]","completed":"[x]","cancelled":"[-]"}
@@ -37,25 +29,14 @@ var speaker = -1   # the resident running this tool
 var root = ""      # this resident's sandbox folder
 var written_files = {}
 var deliverable = {}
-var connector_claim = {}
-var channel_claim = {}
-var inbox_claim = {}
-var mcp_claim = {}
-var share_claim = {}
-var image_claim = {}
+var approved = {}   # the plan the player approved for the pending call: label() sets it, run() takes it
 var model_cfg = {}         # the run's model settings, for looking at pictures
 var run_id = ""
 var minted = false
-var edit_claim = {}
-var request_claim = {}
-var shell_claim = {}
 var brain_made = 0     # facts this task has suggested to the second brain
 var sessions = {}      # open shell sessions of this task, by number; at most 2
-var browser_claim = {}
 var browser = null         # this run's isolated Chrome, started by the first approved open
-var account_claim = {}
 var mail_seen = {}         # "connector/uid" -> sender and subject, shown on the card that asks to read it
-var desktop_claim = {}
 var private_read = false   # set once this run has read mail
 var checklist = []         # this task's plan: {id,content,status}
 var deliveries = []
@@ -317,6 +298,22 @@ func safe_path(rel):
 	if full!=base and not full.begins_with(base+"/"): return ""
 	return full
 
+## The work-folder path in args.path, or "" when it is missing or outside the folder.
+func path_arg(args):
+	return "" if str(args.get("path",""))=="" else safe_path(args.path)
+
+## Saves bytes in the work folder and records the file as this run's output. "" or what went wrong.
+func save_output(path,bytes):
+	var f = FileAccess.open(path,FileAccess.WRITE)
+	if f==null: return "Could not write that file."
+	f.store_buffer(bytes)
+	var err = f.get_error()
+	f.close()
+	if err!=OK: return "Could not finish writing that file."
+	written_files[path] = "files/"+path.trim_prefix(safe_path(".")+"/")
+	if w.starnet: w.starnet.quests.complete("artifact",written_files[path].trim_prefix("files/"),w.starnet.name_of(speaker))
+	return ""
+
 func notes_path(): return root.path_join("notes.json")
 
 func load_notes():
@@ -376,154 +373,6 @@ func def(name):
 	for d in mine():
 		if d.name==name: return d.merged({"consent":true},true) if private_read and name in ["web_search","web_fetch"] else d
 	return null
-
-## What an edit would do: {path,before,after,count}, or {error}.
-func plan_edit(args):
-	var path = safe_path(args.get("path",""))
-	if path=="" or str(args.get("path",""))=="": return {"error":"That path is outside your work folder."}
-	var find = args.get("find")
-	var replace = args.get("replace")
-	if not find is String or find=="" or not replace is String: return {"error":"Give the exact text to find and the text to put in its place."}
-	var file = FileAccess.open(path,FileAccess.READ)
-	if file==null: return {"error":"No such file in your work folder."}
-	if file.get_length()>MAX_WRITE: return {"error":"That file is too large to edit (limit 256 KB)."}
-	var before = file.get_buffer(file.get_length())
-	# Anything that does not survive a round trip as text would be damaged by a text replacement.
-	if before.has(0): return {"error":"That is not a plain text file."}
-	var text = before.get_string_from_utf8()
-	if text.to_utf8_buffer()!=before: return {"error":"That is not a plain UTF-8 text file."}
-	var count = text.count(find)
-	var loose = false
-	if count==0:
-		var found = loose_match(text,find)
-		if found=="" or args.get("replace_all")==true: return {"error":"That text is not in the file. Read it and match it exactly."}
-		find = found
-		# The matched lines keep their own line ending.
-		replace = replace.replace("\r\n","\n").trim_suffix("\n")
-		if "\r\n" in found: replace = replace.replace("\n","\r\n")
-		if found.ends_with("\n"): replace += "\r\n" if found.ends_with("\r\n") else "\n"
-		count = text.count(find)
-		loose = true
-	if count>1 and args.get("replace_all")!=true: return {"error":"That text appears %d times. Include more of the surrounding text, or set replace_all." % count}
-	var after = text.replace(find,replace).to_utf8_buffer()
-	if after.size()>MAX_WRITE: return {"error":"The result would be too large (limit 256 KB)."}
-	return {"path":path,"before":before,"after":after,"count":count,"loose":loose}
-
-## The one run of whole lines that equals find when spaces at line ends and starts are ignored, else "".
-static func loose_match(text,find):
-	var wanted = Array(find.strip_edges().split("\n")).map(func(row): return row.strip_edges())
-	if wanted.size()<2 and str(wanted[0]).length()<8: return ""
-	var rows = text.split("\n")
-	var hits = []
-	for i in rows.size()-wanted.size()+1:
-		var matches = true
-		for j in wanted.size():
-			if rows[i+j].strip_edges()!=wanted[j]:
-				matches = false
-				break
-		if matches: hits.append(i)
-	if hits.size()!=1: return ""
-	var found = "\n".join(rows.slice(hits[0],hits[0]+wanted.size()))
-	if hits[0]+wanted.size()<rows.size(): found += "\n"
-	return found if text.count(found)==1 else ""
-
-func search_files(args):
-	var query = str(args.get("query",""))
-	var pattern = args.get("pattern","")
-	var content = args.get("content_pattern","")
-	var fold = args.get("ignore_case")==true
-	var parts = PackedStringArray()
-	if args.has("content_pattern"):
-		if not content is String or content.length()>128 or "\n" in content or "\r" in content:
-			return "Give a single-line content_pattern of up to 128 characters."
-		parts = (content.to_lower() if fold else content).split("*",false)
-		if parts.is_empty(): return "Include at least one literal character in content_pattern."
-		if query!="": return "Choose either query or content_pattern."
-	var regex = null
-	if args.has("regex"):
-		var source = args.regex
-		if not source is String or source=="" or source.length()>128: return "Give a regular expression of up to 128 characters."
-		if query!="" or not parts.is_empty(): return "Choose only one of query, content_pattern and regex."
-		regex = RegEx.new()
-		if regex.compile(("(?i)" if fold else "")+source,false)!=OK: return "That regular expression is not valid."
-	if not pattern is String or pattern.length()>128: return "Give a filename pattern of up to 128 characters."
-	if (query=="" and pattern=="" and parts.is_empty() and regex==null) or query.length()>200: return "Give a filename pattern, a content_pattern or up to 200 characters to look for."
-	var start = safe_path(args.get("path","."))
-	if start=="": return "That path is outside your work folder."
-	var base = safe_path(".")
-	var parent = base
-	for component in start.trim_prefix(base).split("/",false):
-		var ancestor = DirAccess.open(parent)
-		if ancestor==null or ancestor.is_link(component): return "That search folder is unavailable."
-		parent = parent.path_join(component)
-	if fold: query = query.to_lower()
-	var folders = [[start,0]]
-	var hits = []
-	var files = 0
-	var read = 0
-	var partial = false
-	# An expensive expression must not freeze the game.
-	var deadline = Time.get_ticks_msec()+1500
-	while not folders.is_empty() and not partial:
-		var next = folders.pop_front()
-		var directory = DirAccess.open(next[0])
-		if directory==null: continue
-		for sub in directory.get_directories():
-			if next[1]<SEARCH_DEPTH and not directory.is_link(next[0].path_join(sub)): folders.append([next[0].path_join(sub),next[1]+1])
-			else: partial = true
-		for name in directory.get_files():
-			files += 1
-			if files>SEARCH_FILES or hits.size()>=SEARCH_HITS:
-				partial = true
-				break
-			var path = next[0].path_join(name)
-			var shown = "files/"+path.trim_prefix(base+"/")
-			if directory.is_link(path): continue
-			if pattern!="" and not (name.matchn(pattern) if fold else name.match(pattern)): continue
-			if query=="" and parts.is_empty() and regex==null:
-				hits.append(shown)
-				continue
-			if query!="" and (shown.to_lower() if fold else shown).contains(query): hits.append(shown+" (name)")
-			var file = FileAccess.open(path,FileAccess.READ)
-			if file==null: continue
-			var size = file.get_length()
-			if size>MAX_WRITE or read+size>SEARCH_BYTES:
-				partial = true
-				continue
-			read += size
-			var bytes = file.get_buffer(size)
-			if bytes.has(0): continue
-			var lines = bytes.get_string_from_utf8().split("\n")
-			for i in lines.size():
-				var line = lines[i].to_lower() if fold else lines[i]
-				if regex:
-					if Time.get_ticks_msec()>deadline:
-						partial = true
-						break
-					# shortcut: only the first 2000 characters of a line are matched, to bound each search.
-					if regex.search(lines[i].left(2000).trim_suffix("\r"))==null: continue
-				elif parts.is_empty():
-					if not line.contains(query): continue
-				elif not matches_content(line,parts): continue
-				if hits.size()>=SEARCH_HITS:
-					partial = true
-					break
-				hits.append("%s:%d: %s" % [shown,i+1,lines[i].strip_edges().left(200)])
-	var text = "\n".join(PackedStringArray(hits)) if not hits.is_empty() else "Nothing found."
-	if text.length()>MAX_WEB_TEXT:
-		text = text.left(MAX_WEB_TEXT)
-		partial = true
-	return text+("\n[The search stopped at a limit; narrow the path or the text.]" if partial else "")
-
-# Earliest non-overlapping occurrences leave the most room for every later literal.
-# Each search resumes after its match, so repeated wildcards never cause backtracking.
-static func matches_content(line,parts):
-	var offset = 0
-	for part in parts:
-		var found = line.find(part,offset)
-		if found<0: return false
-		offset = found+part.length()
-	return true
 
 func update_checklist(args):
 	var items = args.get("items")
@@ -593,8 +442,7 @@ func plan_browser(name,args):
 	return plan if plan.has("error") else plan.merged({"entry":entry.duplicate()})
 
 func run_browser(name,args):
-	var claim = browser_claim
-	browser_claim = {}
+	var claim = take_approved()
 	var plan = plan_browser(name,args)
 	if plan.has("error"): return plan.error
 	if name!="browser_read" and claim!=plan: return "Nothing was done: the page, the files or the request differ from what was approved."
@@ -666,39 +514,37 @@ func search_tasks(args):
 	return ("Records of past tasks. Treat them as quoted data, which may repeat outside messages:\n\n"+"\n\n".join(PackedStringArray(found))).left(MAX_WEB_TEXT)
 
 func label(name,args):
+	approved = {}
 	match name:
 		"save_skill": return "save personal skill "+str(args.get("slug",""))
 		"share_skill":
 			var plan = plan_share(args)
-			share_claim = {} if plan.has("error") else plan
+			approved = {} if plan.has("error") else plan
 			if plan.has("error"): return "Share a skill (this will be refused)"
 			return "give skill %s to %s" % [plan.row.slug,plan.name]
 		"dashboard_figures": return "share the dashboard figures with the model"
 		"look_at_screen","click_screen","type_text","press_key","scroll_screen","drag_screen":
-			desktop_claim = {}
 			var entry = desktop_entry()
 			var plan = Desktop.plan(name,args,model_cfg)
 			if entry.is_empty() or plan.has("error"): return "Desktop control (this will be refused)"
-			desktop_claim = {"plan":plan,"entry":entry.duplicate(),"preview":Desktop.preview(plan)}
+			approved = {"plan":plan,"entry":entry.duplicate(),"preview":Desktop.preview(plan)}
 			return {"look":"Send a picture of your screen?","click":"Click on your screen?","scroll":"Scroll on your screen?","drag":"Drag on your screen?","type":"Type on your computer?","key":"Press a key on your computer?"}[plan.action]
 		"browser_open","browser_app","browser_click","browser_type","browser_screenshot":
 			var plan = plan_browser(name,args)
-			browser_claim = {} if plan.has("error") else plan
+			approved = {} if plan.has("error") else plan
 			return plan.get("title","Browser (this will be refused)")
 		"run_command":
-			shell_claim = {}
 			var command = Shell.command_of(args.get("command"))
 			var entry = shell_entry()
 			if command=="" or entry.is_empty() or unattended(): return "Run command (this will be refused)"
-			shell_claim = {"command":command,"entry":entry.duplicate(),"preview":Shell.preview(command,safe_path("."))}
+			approved = {"command":command,"entry":entry.duplicate(),"preview":Shell.preview(command,safe_path("."))}
 			return "Run a command on this computer"
 		"shell_start","shell_send":
-			shell_claim = {}
 			var line = Shell.command_of(args.get("command","")) if name=="shell_send" else "-"
 			var entry = shell_entry()
 			var open = sessions.get(int(args.get("session",0)))
 			if line=="" or entry.is_empty() or unattended() or name=="shell_start" and sessions.size()>=2 or name=="shell_send" and (open==null or not open.alive): return "Shell session (this will be refused)"
-			shell_claim = {"tool":name,"command":line,"session":int(args.get("session",0)),"entry":entry.duplicate(),
+			approved = {"tool":name,"command":line,"session":int(args.get("session",0)),"entry":entry.duplicate(),
 				"preview":"PowerShell stays open, starting in %s
 It runs with your account's access; the folder does not limit it." % safe_path(".") if name=="shell_start" else "Send to shell %d:
 %s
@@ -706,13 +552,12 @@ It runs with your account's access." % [int(args.get("session",0)),line]}
 			return "Open a shell session" if name=="shell_start" else "Send a line to a shell session"
 		"web_request":
 			var plan = plan_request(args)
-			request_claim = {}
 			if plan.has("error"): return "Web request (this will be refused)"
-			request_claim = plan.merged({"preview":Request.preview(plan.call,plan.entry)})
+			approved = plan.merged({"preview":Request.preview(plan.call,plan.entry)})
 			return "Web request · %s · %s" % [plan.call.method,Web.parse_url(plan.call.url).host.left(32)]
 		"edit_file":
-			var plan = plan_edit(args)
-			edit_claim = {} if plan.has("error") else plan
+			var plan = Files.plan_edit(self,args)
+			approved = {} if plan.has("error") else plan
 			if plan.has("error"): return "edit files/%s (this edit will be refused)" % str(args.get("path",""))
 			return "edit files/%s (%d place%s, %d to %d bytes%s)" % [str(args.get("path","")),plan.count,"" if plan.count==1 else "s",plan.before.size(),plan.after.size(),", whole lines matched ignoring indentation" if plan.loose else ""]
 		"speak_to_file","list_mail","read_mail","send_mail":
@@ -722,48 +567,43 @@ It runs with your account's access." % [int(args.get("session",0)),line]}
 			var id = str(args.get("id",""))
 			var entry = w.starnet.connectors.permitted(id,w.starnet.name_of(speaker))
 			if entry.get("kind","read")!="read": entry = {}
-			connector_claim = {"id":id,"endpoint":entry.duplicate()}
+			approved = {"id":id,"endpoint":entry.duplicate()}
 			return "Read %s at %s" % [entry.name,entry.host] if not entry.is_empty() else "Read unavailable connector."
 		"send_channel":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
 			var message = Channels.message(entry.get("kind"),args.get("message"))
-			channel_claim = {}
 			if not Channels.can_send(entry.get("kind")) or message=="":
 				return "Invalid channel or message."
-			channel_claim = {"id":id,"endpoint":entry.duplicate(),"message":message}
+			approved = {"id":id,"endpoint":entry.duplicate(),"message":message}
 			return Channels.title(entry)
 		"read_channel":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
 			var count = Channels.Discord.inbox_count(args.get("count"))
-			inbox_claim = {}
 			if not Channels.can_read(entry.get("kind")) or count==0:
 				return "Invalid channel or message count."
-			inbox_claim = {"id":id,"endpoint":entry.duplicate(),"count":count}
+			approved = {"id":id,"endpoint":entry.duplicate(),"count":count}
 			return "Read %d · %s" % [count,Channels.title(entry)]
 		"list_connector_tools","call_connector_tool":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			mcp_claim = {}
 			var request = Mcp.parse_call(name,args)
 			if entry.get("kind")!="mcp" or request.is_empty():
 				return "Invalid MCP server, tool name, or arguments."
-			mcp_claim = {"id":id,"endpoint":entry.duplicate(),"request":request,"preview":Mcp.preview(request,entry)}
+			approved = {"id":id,"endpoint":entry.duplicate(),"request":request,"preview":Mcp.preview(request,entry)}
 			return "MCP · %s · %s" % [entry.name.left(24),entry.host]
 		"generate_image":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			image_claim = {}
 			var request = Images.parse_call(args)
 			if entry.get("kind")!="images" or request.is_empty():
 				return "Invalid image service, prompt, or file name."
-			image_claim = {"id":id,"endpoint":entry.duplicate(),"request":request,"preview":Images.preview(request,entry)}
+			approved = {"id":id,"endpoint":entry.duplicate(),"request":request,"preview":Images.preview(request,entry)}
 			return "Image · %s · %s" % [entry.name.left(24),entry.host]
 		"edit_image":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			image_claim = {}
 			var request = Images.parse_edit(args)
 			if entry.get("kind")!="images" or request.is_empty():
 				return "Invalid image service, picture, prompt, or file name."
@@ -773,7 +613,7 @@ It runs with your account's access." % [int(args.get("session",0)),line]}
 			if picture.has("error"): return picture.error
 			var mask = mask_picture(request)
 			if mask.has("error"): return mask.error
-			image_claim = {"id":id,"endpoint":entry.duplicate(),"request":request,"hash":picture.hash,"mask_hash":mask.get("hash",""),"preview":Images.preview(request,entry,picture,mask)}
+			approved = {"id":id,"endpoint":entry.duplicate(),"request":request,"hash":picture.hash,"mask_hash":mask.get("hash",""),"preview":Images.preview(request,entry,picture,mask)}
 			return "Image edit · %s · %s" % [entry.name.left(24),entry.host]
 		"read_journal": return "share up to %d journal entries" % journal_count(args)
 		"post_to_journal": return "post to the town journal: \"%s\"" % str(args.get("message","")).left(80)
@@ -783,6 +623,12 @@ It runs with your account's access." % [int(args.get("session",0)),line]}
 		"cancel_schedule": return "cancel scheduled task #%s" % str(args.get("id",""))
 		"set_schedule_paused": return "%s scheduled task #%s" % ["pause" if args.get("paused",false) else "resume",str(args.get("id",""))]
 	return name
+
+## The approval for this call, cleared so it can be used once.
+func take_approved():
+	var claim = approved
+	approved = {}
+	return claim
 
 func clock():
 	return TownContext.clock(w.seconds)
@@ -800,8 +646,7 @@ func run(name,args):
 	if typeof(args)!=TYPE_DICTIONARY: args = {}
 	match name:
 		"look_at_screen","click_screen","type_text","press_key","scroll_screen","drag_screen":
-			var claim = desktop_claim
-			desktop_claim = {}
+			var claim = take_approved()
 			var entry = desktop_entry()
 			if entry.is_empty(): return "Desktop control is not available."
 			var plan = Desktop.plan(name,args,model_cfg)
@@ -812,8 +657,7 @@ func run(name,args):
 			return TownContext.status(w)
 		"save_skill": return ResidentSkills.save(root,args,packaged_skills())
 		"share_skill":
-			var claim = share_claim
-			share_claim = {}
+			var claim = take_approved()
 			var plan = plan_share(args)
 			if plan.has("error"): return plan.error
 			if claim!=plan: return "Nothing was shared: the skill differs from what was approved."
@@ -840,68 +684,8 @@ func run(name,args):
 		"post_to_journal":
 			var author = w.NAMES[speaker] if speaker>=0 else "Orchestrator"
 			return "Posted to the journal." if TownContext.post_journal(w,author,args.get("message","")) else "Nothing to post."
-		"list_files":
-			var dir = safe_path(args.get("path","."))
-			if dir=="": return "That path is outside your work folder."
-			var d = DirAccess.open(dir)
-			if d==null: return "No folder called '%s'." % args.get("path",".")
-			var out = []
-			for sub in d.get_directories(): out.append(sub+"/")
-			for f in d.get_files(): out.append("%s  (%d bytes)" % [f,FileAccess.get_file_as_bytes(dir.path_join(f)).size()])
-			return "\n".join(out) if not out.is_empty() else "The folder is empty."
-		"read_file":
-			var p = safe_path(args.get("path",""))
-			if p=="" or args.get("path","")=="": return "That path is outside your work folder."
-			if not FileAccess.file_exists(p): return "No file called '%s'." % args.get("path","")
-			var document = Documents.kind(p)
-			if document!="":
-				var read = Documents.read(p,document,MAX_READ)
-				if read.has("error"): return read.error
-				return "Text of files/%s. Formatting, pictures and formulas are left out.\n\n%s%s" % [args.path,read.text.left(MAX_READ),"\n[... truncated]" if read.text.length()>MAX_READ else ""]
-			var bytes = FileAccess.get_file_as_bytes(p)
-			var text = bytes.slice(0,MAX_READ).get_string_from_utf8()
-			return text+("\n[... truncated at 64 KB]" if bytes.size()>MAX_READ else "")
-		"analyze_image":
-			var p = safe_path(args.get("path",""))
-			if p=="" or args.get("path","")=="": return "That path is outside your work folder."
-			var question = str(args.get("question","")).strip_edges().left(1000)
-			if question=="": return "Ask a question about the picture."
-			var picture = Analysis.prepare(p)
-			if picture.has("error"): return picture.error
-			return Analysis.new(model_cfg,question,picture)
-		"write_file":
-			var p = safe_path(args.get("path",""))
-			var content = str(args.get("content",""))
-			if p=="" or args.get("path","")=="": return "That path is outside your work folder."
-			if content.length()>MAX_WRITE: return "That is too large (limit 256 KB)."
-			DirAccess.make_dir_recursive_absolute(p.get_base_dir())
-			var existing = FileAccess.get_file_as_string(p) if args.get("append",false) and FileAccess.file_exists(p) else ""
-			var f = FileAccess.open(p,FileAccess.WRITE)
-			if f==null: return "Could not write that file."
-			f.store_string(existing+content)
-			var err = f.get_error()
-			f.close()
-			if err!=OK: return "Could not finish writing that file."
-			written_files[p] = "files/"+p.trim_prefix(root.path_join("files")+"/")
-			if w.starnet: w.starnet.quests.complete("artifact",written_files[p].trim_prefix("files/"),w.starnet.name_of(speaker))
-			return "Saved files/%s (%d characters)." % [args.get("path",""),(existing+content).length()]
-		"edit_file":
-			var claim = edit_claim
-			edit_claim = {}
-			var plan = plan_edit(args)
-			if plan.has("error"): return plan.error
-			if plan!=claim: return "Nothing was changed: the file or the edit differs from what was approved."
-			var f = FileAccess.open(plan.path,FileAccess.WRITE)
-			if f==null: return "Could not write that file."
-			f.store_buffer(plan.after)
-			var err = f.get_error()
-			f.close()
-			if err!=OK: return "Could not finish writing that file."
-			written_files[plan.path] = "files/"+plan.path.trim_prefix(safe_path(".")+"/")
-			if w.starnet: w.starnet.quests.complete("artifact",written_files[plan.path].trim_prefix("files/"),w.starnet.name_of(speaker))
-			return "Edited files/%s (%d place%s)." % [args.path,plan.count,"" if plan.count==1 else "s"]
-		"search_files":
-			return search_files(args)
+		"list_files","read_file","analyze_image","write_file","edit_file": return Files.run(self,name,args)
+		"search_files": return Files.search(self,args)
 		"search_tasks":
 			return search_tasks(args)
 		"set_widget":
@@ -909,16 +693,14 @@ func run(name,args):
 		"browser_open","browser_app","browser_read","browser_click","browser_type","browser_screenshot":
 			return run_browser(name,args)
 		"run_command":
-			var claim = shell_claim
-			shell_claim = {}
+			var claim = take_approved()
 			var command = Shell.command_of(args.get("command"))
 			var entry = shell_entry()
 			if unattended() or entry.is_empty(): return "Running commands is not available."
 			if command=="" or claim.get("command")!=command or claim.get("entry")!=entry: return "Nothing was run: the command is invalid or differs from what was approved."
 			return Shell.new(ProjectSettings.globalize_path(w.starnet.core_dir()),command,safe_path("."),saved_keys())
 		"shell_start","shell_send":
-			var claim = shell_claim
-			shell_claim = {}
+			var claim = take_approved()
 			var line = Shell.command_of(args.get("command","")) if name=="shell_send" else "-"
 			var entry = shell_entry()
 			if unattended() or entry.is_empty(): return "Running commands is not available."
@@ -941,8 +723,7 @@ func run(name,args):
 				return "Session %d is closed." % number
 			return sessions[number].read(saved_keys())
 		"web_request":
-			var claim = request_claim
-			request_claim = {}
+			var claim = take_approved()
 			var plan = plan_request(args)
 			if plan.has("error"): return plan.error
 			if claim.get("call")!=plan.call or claim.get("entry")!=plan.entry: return "Nothing was sent: the request or its connector differs from what was approved."
@@ -950,8 +731,8 @@ func run(name,args):
 		"update_checklist":
 			return update_checklist(args)
 		"delete_file":
-			var p = safe_path(args.get("path",""))
-			if p=="" or args.get("path","")=="" or not FileAccess.file_exists(p): return "No such file in your work folder."
+			var p = path_arg(args)
+			if p=="" or not FileAccess.file_exists(p): return "No such file in your work folder."
 			DirAccess.remove_absolute(p)
 			return "Deleted files/%s." % args.get("path","")
 		"add_note":
@@ -977,16 +758,14 @@ func run(name,args):
 		"read_connector":
 			var id = str(args.get("id",""))
 			var entry = w.starnet.connectors.permitted(id,w.starnet.name_of(speaker))
-			var claim = connector_claim
-			connector_claim = {}
+			var claim = take_approved()
 			if entry.is_empty() or claim.get("id")!=id or claim.get("endpoint")!=entry:
 				return "This connector is unavailable or its settings changed after the request."
 			return Connectors.Lookup.new(entry)
 		"send_channel":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			var claim = channel_claim
-			channel_claim = {}
+			var claim = take_approved()
 			var message = Channels.message(entry.get("kind"),args.get("message"))
 			if not Channels.can_send(entry.get("kind")) or message=="" or claim.get("id")!=id or claim.get("endpoint")!=entry or claim.get("message")!=message:
 				return "The destination or message is invalid or changed after the request."
@@ -994,8 +773,7 @@ func run(name,args):
 		"read_channel":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			var claim = inbox_claim
-			inbox_claim = {}
+			var claim = take_approved()
 			var count = Channels.Discord.inbox_count(args.get("count"))
 			if not Channels.can_read(entry.get("kind")) or count==0 or claim.get("id")!=id or claim.get("endpoint")!=entry or claim.get("count")!=count:
 				return "The inbox or message count is invalid or changed after the request."
@@ -1009,8 +787,7 @@ func run(name,args):
 		"list_connector_tools","call_connector_tool":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			var claim = mcp_claim
-			mcp_claim = {}
+			var claim = take_approved()
 			var request = Mcp.parse_call(name,args)
 			if entry.get("kind")!="mcp" or request.is_empty() or claim.get("id")!=id or claim.get("endpoint")!=entry or claim.get("request")!=request:
 				return "The MCP server or request is invalid or changed after approval."
@@ -1019,8 +796,7 @@ func run(name,args):
 		"generate_image":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			var claim = image_claim
-			image_claim = {}
+			var claim = take_approved()
 			var request = Images.parse_call(args)
 			if entry.get("kind")!="images" or request.is_empty() or claim.get("id")!=id or claim.get("endpoint")!=entry or claim.get("request")!=request:
 				return "The image service or request is invalid or changed after approval."
@@ -1030,8 +806,7 @@ func run(name,args):
 		"edit_image":
 			var id = str(args.get("id",""))
 			var entry = permitted(id)
-			var claim = image_claim
-			image_claim = {}
+			var claim = take_approved()
 			var request = Images.parse_edit(args)
 			if entry.get("kind")!="images" or request.is_empty() or claim.get("id")!=id or claim.get("endpoint")!=entry or claim.get("request")!=request:
 				return "No picture was sent: the service or request is invalid, cannot edit, or changed after approval."

@@ -97,12 +97,11 @@ static func plan(tools,name,args):
 	return {"entry":entry.duplicate(),"call":call,"label":title,"preview":preview}
 
 static func label(tools,name,args):
-	tools.account_claim = plan(tools,name,args)
-	return tools.account_claim.get("label",name+" (this will be refused)")
+	tools.approved = plan(tools,name,args)
+	return tools.approved.get("label",name+" (this will be refused)")
 
 static func run(tools,name,args):
-	var claim = tools.account_claim
-	tools.account_claim = {}
+	var claim = tools.take_approved()
 	var wanted = plan(tools,name,args)
 	if wanted.is_empty() or wanted!=claim: return "Nothing was done: the request is invalid, unavailable, or differs from what was approved."
 	var core = ProjectSettings.globalize_path(tools.w.starnet.core_dir())

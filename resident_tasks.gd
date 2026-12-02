@@ -944,30 +944,17 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 		rec.consent = {"promptId":pending_runner.waiting.id,"tool":"brief.ask" if tool=="ask_player" else tool,"label":label}
 		if tool=="read_journal": rec.consent.journal_count = pending_runner.tools.journal_count(args)
 		if tool=="post_to_journal": rec.consent.journal = str(args.get("message","")).strip_edges().left(140)
-		if tool=="send_channel" and pending_runner.tools.channel_claim.has("message"):
-			var claim = pending_runner.tools.channel_claim
-			rec.consent.outbound = claim.message
-			if Channels.is_group(claim.endpoint): rec.consent.outbound = "To everyone in %s\n%s" % [claim.endpoint.channel_id,claim.message]
-		if tool=="read_channel" and pending_runner.tools.inbox_claim.has("count"):
-			rec.consent.inbound = pending_runner.tools.inbox_claim.count
-		if tool in ["list_connector_tools","call_connector_tool"] and pending_runner.tools.mcp_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.mcp_claim.preview
-		if tool=="share_skill" and pending_runner.tools.share_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.share_claim.preview
-		if tool in ["run_command","shell_start","shell_send"] and pending_runner.tools.shell_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.shell_claim.preview
-		if tool in NativeTools.Desktop.TOOLS and pending_runner.tools.desktop_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.desktop_claim.preview
+		# label() just stored what this call would send; its preview is what the card shows.
+		var approved = pending_runner.tools.approved
 		if tool in ["web_search","web_fetch"]:
 			rec.consent.outbound = "This task has read your mail. Sends to the web:\n%s" % str(args.get("url",args.get("query",""))).left(1000)
-		if tool=="web_request" and pending_runner.tools.request_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.request_claim.preview
-		if tool in ["generate_image","edit_image"] and pending_runner.tools.image_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.image_claim.preview
-		if tool in ["speak_to_file","list_mail","read_mail","send_mail"] and pending_runner.tools.account_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.account_claim.preview
-		if tool.begins_with("browser_") and pending_runner.tools.browser_claim.has("preview"):
-			rec.consent.outbound = pending_runner.tools.browser_claim.preview
+		elif tool=="send_channel" and approved.has("message"):
+			rec.consent.outbound = approved.message
+			if Channels.is_group(approved.endpoint): rec.consent.outbound = "To everyone in %s\n%s" % [approved.endpoint.channel_id,approved.message]
+		elif tool=="read_channel" and approved.has("count"):
+			rec.consent.inbound = approved.count
+		elif approved.has("preview"):
+			rec.consent.outbound = approved.preview
 		run_line(rec,"? Core asks: "+label.left(70),Color("ffc65e"))
 	var model = model_for(resident_id)
 	var refusal = budget.refuse_start(name_of(resident_id))
