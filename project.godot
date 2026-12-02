@@ -1,0 +1,31 @@
+config_version=5
+[application]
+config/name="Alderwick · Agent Town"
+run/main_scene="res://Town.tscn"
+run/max_fps=60
+[audio]
+general/text_to_speech=true
+driver/enable_input=true
+[display]
+; D3D12 vsync measured ~72 ms/frame on this PC; capped 60 fps with a short queue paces cleanly.
+window/vsync/vsync_mode=0
+window/size/viewport_width=1440
+window/size/viewport_height=880
+window/size/window_width_override=1440
+window/size/window_height_override=880
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+[rendering]
+renderer/rendering_method="forward_plus"
+rendering_device/vsync/frame_queue_size=1
+rendering_device/vsync/swapchain_image_count=2
+rendering_device/driver.windows="d3d12"
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=4
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
+environment/ssao/quality=3
+environment/ssil/quality=2
+environment/glow/upscale_mode=1
+global_illumination/sdfgi/probe_ray_count=2
+global_illumination/sdfgi/frames_to_converge=2
+textures/default_filters/anisotropic_filtering_level=4

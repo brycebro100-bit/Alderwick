@@ -1,0 +1,364 @@
+{
+  "families": {
+    "anthropic": {
+      "claude-fable-5": [
+        10,
+        50
+      ],
+      "claude-mythos-5": [
+        10,
+        50
+      ],
+      "claude-mythos": [
+        10,
+        50
+      ],
+      "claude-opus-5": [
+        5,
+        25
+      ],
+      "claude-sonnet-5": [
+        2,
+        10
+      ],
+      "claude-haiku-4-5": [
+        1,
+        5
+      ],
+      "claude-sonnet-4": [
+        3,
+        15
+      ],
+      "claude-opus-4": [
+        15,
+        75
+      ],
+      "claude-3-5-haiku": [
+        0.8,
+        4
+      ],
+      "claude-3-haiku": [
+        0.25,
+        1.25
+      ],
+      "claude-3-sonnet": [
+        3,
+        15
+      ],
+      "claude-3-opus": [
+        15,
+        75
+      ],
+      "claude-opus-5-5": [
+        4,
+        20
+      ],
+      "claude-opus-5.5": [
+        4,
+        20
+      ],
+      "claude-haiku-5-5": [
+        0.1,
+        0.5
+      ],
+      "claude-haiku-5.5": [
+        0.1,
+        0.5
+      ]
+    },
+    "gemini": {
+      "gemini-3.7-flash": [
+        0.75,
+        3.75
+      ],
+      "gemini-3.6-flash": [
+        0.75,
+        3.75
+      ],
+      "gemini-3.5-flash-lite": [
+        0.3,
+        2.5
+      ],
+      "gemini-3.5-flash": [
+        1.5,
+        9
+      ],
+      "gemini-3.1-flash-lite": [
+        0.25,
+        1.5
+      ],
+      "gemini-3.1-pro": [
+        2,
+        12
+      ],
+      "gemini-3-flash": [
+        0.5,
+        3
+      ],
+      "gemini-3-pro": [
+        2,
+        12
+      ],
+      "gemini-flash-lite-latest": [
+        0.3,
+        2.5
+      ],
+      "gemini-flash-latest": [
+        0.75,
+        3.75
+      ],
+      "gemini-2.5-flash-lite": [
+        0.1,
+        0.4
+      ],
+      "gemini-2.5-flash": [
+        0.3,
+        2.5
+      ],
+      "gemini-2.5-pro": [
+        1.25,
+        10
+      ],
+      "gemini-2.0-flash-lite": [
+        0.075,
+        0.3
+      ],
+      "gemini-2.0-flash": [
+        0.1,
+        0.4
+      ],
+      "gemini-1.5-pro": [
+        1.25,
+        5
+      ],
+      "gemini-1.5-flash": [
+        0.075,
+        0.3
+      ]
+    },
+    "openai": {
+      "gpt-5.6-sol": [
+        4,
+        20
+      ],
+      "gpt-5.6-terra": [
+        2,
+        12
+      ],
+      "gpt-5.6-luna": [
+        0.2,
+        1.2
+      ],
+      "gpt-5.5-pro": [
+        30,
+        180
+      ],
+      "gpt-5.5": [
+        5,
+        30
+      ],
+      "gpt-5.4-pro": [
+        30,
+        180
+      ],
+      "gpt-5.4-mini": [
+        0.75,
+        4.5
+      ],
+      "gpt-5.4-nano": [
+        0.2,
+        1.25
+      ],
+      "gpt-5.4": [
+        2.5,
+        15
+      ],
+      "gpt-5.2-pro": [
+        21,
+        168
+      ],
+      "gpt-5.1": [
+        1.25,
+        10
+      ],
+      "gpt-5-pro": [
+        15,
+        120
+      ],
+      "gpt-5-mini": [
+        0.25,
+        2
+      ],
+      "gpt-5-nano": [
+        0.05,
+        0.4
+      ],
+      "gpt-5": [
+        5,
+        30
+      ],
+      "o1-pro": [
+        150,
+        600
+      ],
+      "o1": [
+        15,
+        60
+      ],
+      "o3-pro": [
+        20,
+        80
+      ],
+      "o3-mini": [
+        1.1,
+        4.4
+      ],
+      "o3": [
+        2,
+        8
+      ],
+      "o4-mini": [
+        1.1,
+        4.4
+      ],
+      "gpt-4.1-mini": [
+        0.4,
+        1.6
+      ],
+      "gpt-4.1-nano": [
+        0.1,
+        0.4
+      ],
+      "gpt-4.1": [
+        2,
+        8
+      ],
+      "gpt-4o-mini": [
+        0.15,
+        0.6
+      ],
+      "gpt-4o": [
+        2.5,
+        10
+      ],
+      "gpt-4-turbo": [
+        10,
+        30
+      ],
+      "gpt-4": [
+        30,
+        60
+      ],
+      "gpt-3.5": [
+        0.5,
+        1.5
+      ],
+      "gpt-5.6": [
+        4,
+        20
+      ],
+      "gpt": [
+        2.5,
+        10
+      ]
+    },
+    "xai": {
+      "grok-4.6": [
+        2,
+        6
+      ],
+      "grok-4.5": [
+        2,
+        6
+      ],
+      "grok-4.3": [
+        1.25,
+        2.5
+      ],
+      "grok-4.20": [
+        1.25,
+        2.5
+      ],
+      "grok-build": [
+        1,
+        2
+      ],
+      "grok": [
+        2,
+        6
+      ]
+    },
+    "mistral": {
+      "mistral-medium": [
+        1.5,
+        7.5
+      ],
+      "mistral-large": [
+        0.5,
+        1.5
+      ],
+      "mistral-small": [
+        0.15,
+        0.6
+      ],
+      "codestral": [
+        0.3,
+        0.9
+      ],
+      "devstral-small": [
+        0.1,
+        0.3
+      ],
+      "devstral": [
+        0.4,
+        2
+      ],
+      "magistral-medium": [
+        2,
+        5
+      ],
+      "magistral": [
+        0.5,
+        1.5
+      ],
+      "ministral-14b": [
+        0.2,
+        0.2
+      ],
+      "ministral-8b": [
+        0.15,
+        0.15
+      ],
+      "ministral-3b": [
+        0.1,
+        0.1
+      ],
+      "voxtral-small": [
+        0.1,
+        0.4
+      ],
+      "open-mixtral-8x22b": [
+        2,
+        6
+      ],
+      "open-mixtral-8x7b": [
+        0.7,
+        0.7
+      ],
+      "glm-5": [
+        1.4,
+        4.4
+      ]
+    },
+    "deepseek": {
+      "deepseek-v4-pro": [
+        0.435,
+        0.87
+      ],
+      "deepseek-v4-flash": [
+        0.14,
+        0.28
+      ]
+    }
+  }
+}

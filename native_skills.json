@@ -1,0 +1,68 @@
+{
+  "skills": [
+    {
+      "slug": "desk-check",
+      "name": "Desk Check",
+      "category": "Town",
+      "description": "Inspect current work and identify the next step.",
+      "default": true,
+      "requires": [],
+      "body": "Ask town_status what residents are doing. Use resident_info if the task concerns one person. Report what you observed and the next action you would take."
+    },
+    {
+      "slug": "town-bulletin",
+      "name": "Town Bulletin",
+      "category": "Writing",
+      "description": "Draft a short journal update for the town.",
+      "default": true,
+      "requires": [
+        "notebook"
+      ],
+      "body": "State what changed and who needs to know. Check details against town_status or resident_info. Show a concise draft first. Use post_to_journal only when the player asks you to publish."
+    },
+    {
+      "slug": "source-check",
+      "name": "Source Check",
+      "category": "Research",
+      "description": "Compare a few sources and record the useful facts.",
+      "default": false,
+      "requires": [
+        "dish"
+      ],
+      "body": "Start with the question to answer. Find sources with web_search, then open the best matches with web_fetch. Cite the original URL for each important fact and call out disagreements."
+    },
+    {
+      "slug": "crew-brief",
+      "name": "Crew Brief",
+      "category": "Town",
+      "description": "Assign related pieces of work to the residents who can do them.",
+      "default": true,
+      "requires": [
+        "orchestrator"
+      ],
+      "body": "Check list_residents. Give each chosen resident a specific task with a concrete output and avoid duplicate assignments. Combine the replies and report any part the crew could not finish."
+    },
+    {
+      "slug": "work-note",
+      "name": "Work Note",
+      "category": "Writing",
+      "description": "Save a handoff for the next resident.",
+      "default": true,
+      "requires": [
+        "cabinet"
+      ],
+      "body": "Write down the result, any open question, and one next step. Save the handoff with write_file after the player approves it. Use name_output to give the saved file a title in history."
+    },
+    {
+      "slug": "day-plan",
+      "name": "Day Plan",
+      "category": "Town",
+      "description": "Turn recurring work into a clear game-time schedule.",
+      "default": false,
+      "requires": [
+        "notebook"
+      ],
+      "body": "Check list_schedules for existing jobs. Clarify the task, resident and game time. Offer the plan before calling schedule_task and tell the player what was saved."
+    }
+  ]
+}
