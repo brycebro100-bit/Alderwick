@@ -1196,7 +1196,7 @@ func paint():
 		var r = Rect2(21+i*tw,tabs_y,tw,34)
 		if tab==i: panel(r,"18323d",5,"2d5a68")
 		label(r.position.x+7,r.position.y+22,["Places","People","Journal","Core"][i],14,INK if tab==i else MUTED,bold if tab==i else sans)
-		tag(r,"tab"+str(i))
+		tag(r,"tab:%d" % i)
 	var y = tabs_y+62
 	var systems = starnet_systems()
 	if tab==3:
@@ -1215,7 +1215,7 @@ func paint():
 	scroll = clampi(scroll,0,maxi(0,count-capacity))
 	for i in range(scroll,mini(count,scroll+capacity)):
 		var r = Rect2(12,y,side-24,rowh-2)
-		var id = ["place","agent","event","system"][tab]+str(i)
+		var id = "%s:%d" % [["place","agent","event","system"][tab],i]
 		if (tab<2 or tab==3) and (hover==id or (selected==i and selected_type==["place","agent","event","system"][tab])):
 			panel(r,"16303b",6)
 		if tab==0:
@@ -1307,7 +1307,7 @@ func draw_map():
 			if map_rect.encloses(box) and box.position.y>top+65 and box.end.y<map_rect.end.y-68 and (k!=4 or w.zoom<1.7):
 				panel(box,"213d45f5",5)
 				label(box.position.x+12,box.position.y+19,name_text,14,"f6f1de",bold)
-				tag(box,"district"+str(k))
+				tag(box,"district:%d" % k)
 		for i in (6 if w.zoom>=1.7 else 0):
 			var p = project(w.sites[i]+Vector3(0,0.1,2.82))
 			var title = w.PLACES[i]
@@ -1317,7 +1317,7 @@ func draw_map():
 			panel(r,"1f7f8e" if selected_type=="place" and selected==i else "0d1a22e6",6,"2d5a68")
 			dot(r.position+Vector2(8,12),2.8,w.TONES[i])
 			label(r.position.x+15,r.position.y+17,title,13,"ffffff" if selected_type=="place" and selected==i else INK,bold)
-			tag(r,"place"+str(i))
+			tag(r,"place:%d" % i)
 	var marker = project(explorer.position+Vector3.UP*1.86)
 	if map_rect.grow(-42).has_point(marker) and marker.y>top+70:
 		dot(marker,7,"5ef2ff")
@@ -1354,61 +1354,59 @@ func draw_map():
 				var id = selected+6*j
 				chip(Rect2(left+15+j*96,y+77,87,28),w.NAMES[id]+"  ›","agent"+str(id))
 
+## What a click on the map screen's buttons, lists and markers does. Ids are "name" or "kind:index".
 func activate(id):
 	if audio: audio.ui("click")
-	if id=="chat":
-		town_chat.open(selected if selected_type=="agent" and selected>=0 else -1)
-		return
-	if id.begins_with("district"):
-		var k = int(id.substr(8))
-		w.follow = -1
-		w.target_focus = Vector3.ZERO if k==4 else w.boroughs.CENTRES[k]
-		w.zoom = 3.4
-		return
-	if id.begins_with("system"):
-		selected_type = "system"
-		selected = int(id.substr(6))
-		w.follow = -1
-		w.target_focus = Vector3(-39,0,72)
-		w.zoom = 2.6
-		ui.queue_redraw()
-		return
-	if id=="return":
-		change_view(ground_mode)
-		return
-	if id.begins_with("tab"):
-		tab = int(id.substr(3))
-		scroll = 0
-	elif id.begins_with("place") or id.begins_with("agent"):
-		selected_type = id.left(5)
-		selected = int(id.substr(5))
-		w.follow = -1
-		w.target_focus = (w.sites[selected] if selected_type=="place" else w.agents[selected].node.position)*0.6
-	elif id=="viewpc": explorer.viewing = selected
-	elif id=="addres":
-		begin_new_resident()
-
-	elif id=="pause": w.speed = playing if w.speed==0 else 0.0
-	elif id=="speed":
-		playing = 2 if playing==1 else (4 if playing==2 else 1)
-		if w.speed>0: w.speed = playing
-	elif id=="labels": labels = not labels
-	elif id=="light": w.set_evening(not w.night)
-	elif id=="plus": w.zoom = minf(6.0,w.zoom*1.2)
-	elif id=="minus": w.zoom = maxf(0.7,w.zoom/1.2)
-	elif id=="follow":
-		w.follow = -1 if w.follow==selected else selected
-		if w.follow>=0: w.zoom = maxf(w.zoom,4.3)
-	elif id=="home":
-		w.follow = -1
-		w.zoom = 1
-		w.target_focus = Vector3.ZERO
-		selected = -1
-	elif id=="close":
-		selected = -1
-		w.follow = -1
-	elif id=="up": scroll -= 1
-	elif id=="down": scroll += 1
+	var index = int(id.get_slice(":",1))
+	match id.get_slice(":",0):
+		"chat":
+			town_chat.open(selected if selected_type=="agent" and selected>=0 else -1)
+			return
+		"district":
+			w.follow = -1
+			w.target_focus = Vector3.ZERO if index==4 else w.boroughs.CENTRES[index]
+			w.zoom = 3.4
+			return
+		"system":
+			selected_type = "system"
+			selected = index
+			w.follow = -1
+			w.target_focus = Vector3(-39,0,72)
+			w.zoom = 2.6
+		"return":
+			change_view(ground_mode)
+			return
+		"tab":
+			tab = index
+			scroll = 0
+		"place","agent":
+			selected_type = id.get_slice(":",0)
+			selected = index
+			w.follow = -1
+			w.target_focus = (w.sites[selected] if selected_type=="place" else w.agents[selected].node.position)*0.6
+		"viewpc": explorer.viewing = selected
+		"addres": begin_new_resident()
+		"pause": w.speed = playing if w.speed==0 else 0.0
+		"speed":
+			playing = 2 if playing==1 else (4 if playing==2 else 1)
+			if w.speed>0: w.speed = playing
+		"labels": labels = not labels
+		"light": w.set_evening(not w.night)
+		"plus": w.zoom = minf(6.0,w.zoom*1.2)
+		"minus": w.zoom = maxf(0.7,w.zoom/1.2)
+		"follow":
+			w.follow = -1 if w.follow==selected else selected
+			if w.follow>=0: w.zoom = maxf(w.zoom,4.3)
+		"home":
+			w.follow = -1
+			w.zoom = 1
+			w.target_focus = Vector3.ZERO
+			selected = -1
+		"close":
+			selected = -1
+			w.follow = -1
+		"up": scroll -= 1
+		"down": scroll += 1
 	ui.queue_redraw()
 
 func hit(p):
@@ -1419,6 +1417,12 @@ func hit(p):
 func _input(e):
 	if not w.scene_ready: return
 	if not menu or menu.choices.visible: return
+	# From the top of the screen down: the first layer that takes the event ends it.
+	for layer in [entry_click_input,entry_input,starnet_panel_input,chat_input,menu_input,reader_input,console_input,desk_input,map_input]:
+		if layer.call(e): return
+
+## Clicks on the text box's own buttons, and number answers while the guide or interview waits for text. True when it took the event.
+func entry_click_input(e):
 	if task_edit.visible and e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 		var id = hit(e.position)
 		if input_prior_orch!=null and id.begins_with("key:"):
@@ -1427,42 +1431,62 @@ func _input(e):
 				end_wizard_input()
 				press(code)
 				get_viewport().set_input_as_handled()
-				return
+				return true
 		match hit(e.position):
 			"entry_submit":
 				task_edit.text_submitted.emit(task_edit.text)
 				get_viewport().set_input_as_handled()
-				return
+				return true
 			"entry_cancel":
 				press(KEY_ESCAPE)
 				get_viewport().set_input_as_handled()
-				return
+				return true
+	return false
+
+## The text box on its own: Esc closes it. True when it took the event.
+func entry_input(e):
 	if task_edit.visible and explorer.viewing<0 and not orch_open and not reader_body.visible:
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 			task_edit.hide()
 			task_mode = "task"
 			reader_body.show()
 			get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## Recruit and Recipes: Esc closes it. True when it took the event.
+func starnet_panel_input(e):
 	if starnet_panel.visible:
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE and not starnet_panel.runner.get_popup().visible:
 			starnet_panel.dismiss()
 			get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## Town chat: Esc closes it. True when it took the event.
+func chat_input(e):
 	if town_chat.visible:
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 			town_chat.dismiss()
 			get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## The game menus. True when it took the event.
+func menu_input(e):
 	if menu and menu.state!="":
-		if menu.wants_gui(e): return
+		if menu.wants_gui(e): return true
 		menu.handle(e)
 		get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## The open reader screen, its buttons and its keys. True when it took the event.
+func reader_input(e):
 	if reader_body.visible:
 		if e is InputEventMouse:
 			# The text itself keeps the mouse, so the wheel and its scroll bar work.
-			if reader_mode!="features" and reader_body.get_global_rect().has_point(e.position): return
+			if reader_mode!="features" and reader_body.get_global_rect().has_point(e.position): return true
 			if reader_mode=="features" and e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 				screens.features.key(KEY_UP if e.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_DOWN)
 			overlay_mouse(e)
@@ -1472,29 +1496,33 @@ func _input(e):
 				screen.key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
-				return
+				return true
 			if reader_mode=="newres" and e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_S,KEY_B,KEY_A,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9]:
 				newres_key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
-				return
+				return true
 			if reader_mode=="setup" and e.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_ENTER,KEY_KP_ENTER,KEY_S,KEY_B,KEY_X,KEY_E,KEY_A,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9]:
 				setup_key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
-				return
+				return true
 			if e.keycode in [KEY_M,KEY_K,KEY_J,KEY_L,KEY_ESCAPE]:
 				reader_body.hide()
 				reader_body.clear()
 			get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## The Orchestrator console. True when it took the event.
+func console_input(e):
 	if orch_open:
 		if task_edit.visible:
 			if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 				task_edit.hide()
 				end_wizard_input()
 				get_viewport().set_input_as_handled()
-			return
+			return true
 		if e is InputEventMouse: overlay_mouse(e)
 		if e is InputEventKey and e.pressed and not e.echo:
 			var target = starnet.console_resident()
@@ -1502,7 +1530,7 @@ func _input(e):
 			match e.keycode:
 				KEY_PAGEUP,KEY_PAGEDOWN: board_scroll = clampi(board_scroll+(-6 if e.keycode==KEY_PAGEUP else 6),0,maxi(0,w.agents.size()-1))
 				KEY_T,KEY_ENTER,KEY_KP_ENTER:
-					if starnet.workflow_active() and not starnet.run_active(target): return
+					if starnet.workflow_active() and not starnet.run_active(target): return true
 					task_mode = "orch_steer" if starnet.run_active(target) else "orchestrate"
 					task_edit.placeholder_text = "Add an instruction for the Orchestrator" if task_mode=="orch_steer" else "Say something to the Orchestrator, or give the crew a goal, then press Enter"
 					task_note = ""
@@ -1568,13 +1596,17 @@ func _input(e):
 					orch_open = false
 					explorer.active = true
 		get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## A resident's desk, seen full screen. True when it took the event.
+func desk_input(e):
 	if explorer.viewing>=0:
 		if task_edit.visible:
 			if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 				task_edit.hide()
 				get_viewport().set_input_as_handled()
-			return
+			return true
 		if e is InputEventKey and e.pressed and not e.echo:
 			match e.keycode:
 				KEY_Y,KEY_N:
@@ -1590,7 +1622,7 @@ func _input(e):
 							task_edit.grab_focus()
 						else: starnet.answer_consent(explorer.viewing,"once")
 					get_viewport().set_input_as_handled()
-					return
+					return true
 				KEY_T:
 					task_mode = "steer" if starnet.run_active(explorer.viewing) else "task"
 					task_edit.placeholder_text = "Add an instruction for the running agent, then press Enter" if task_mode=="steer" else "Describe a real task for this resident, then press Enter"
@@ -1599,7 +1631,7 @@ func _input(e):
 					task_edit.show()
 					task_edit.grab_focus()
 					get_viewport().set_input_as_handled()
-					return
+					return true
 				KEY_C:
 					starnet.cancel_run(explorer.viewing)
 					task_note = "Cancel sent to Core."
@@ -1620,13 +1652,17 @@ func _input(e):
 			else: explorer.viewing = -1
 		explorer.active = explorer.viewing<0 and not help_open
 		get_viewport().set_input_as_handled()
-		return
+		return true
+	return false
+
+## The town itself: walking, or the map with its lists. True when it took the event.
+func map_input(e):
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_M:
 		change_view(ground_mode if explorer.mode==explorer.View.ATLAS else explorer.View.ATLAS)
-		return
+		return true
 	if explorer.mode!=explorer.View.ATLAS:
 		field_input(e)
-		return
+		return true
 	if e is InputEventKey and e.pressed and not e.echo:
 		if e.keycode==KEY_SPACE: activate("pause")
 		if e.keycode==KEY_HOME: activate("home")
@@ -1657,11 +1693,12 @@ func _input(e):
 				dragging = map_rect.has_point(p) and hit(p)=="" and not bottom_panel.has_point(p)
 			else:
 				dragging = false
-				if moved: return
+				if moved: return true
 				var id = hit(p)
 				if id!="": activate(id)
 				elif map_rect.has_point(p) and not bottom_panel.has_point(p):
 					pick_world(p)
+	return false
 
 func pick_world(p):
 	var nearest = -1
@@ -1672,7 +1709,7 @@ func pick_world(p):
 			nearest = a.id
 			dist = d
 	if nearest>=0:
-		activate("agent"+str(nearest))
+		activate("agent:%d" % nearest)
 		return
 	var uv = (p-map_rect.position)*Vector2(vp.size)/map_rect.size
 	var origin = w.camera.project_ray_origin(uv)
@@ -1684,7 +1721,7 @@ func pick_world(p):
 		if point!=null and origin.distance_to(point)<best:
 			nearest = i
 			best = origin.distance_to(point)
-	if nearest>=0: activate("place"+str(nearest))
+	if nearest>=0: activate("place:%d" % nearest)
 
 
 func change_view(value):
