@@ -69,7 +69,6 @@ var held_job = 0
 var catalog = []          # ready-made connector entries
 var catalog_index = 0
 var catalog_pick = {}     # the entry being added, with the residents chosen for it
-var dashboard_index = 0
 var away_since = -1.0     # stays negative in console, scheduled and editor runs, which are not the player's visit
 
 func player_visit():
@@ -79,8 +78,6 @@ func player_visit():
 func _exit_tree():
 	# Only a game that held the workspace and loaded the town records when it closed.
 	if away_since>=0: TownReport.mark_seen(Time.get_unix_time_from_system()*1000.0)
-var media_index = 0
-var media_pick = {}
 var plugin_path = ""
 var log_note = ""
 var connector_index = 0
@@ -108,8 +105,24 @@ var feature_notice = ""
 var autosave = 0.0
 var workspace_lease: TCPServer
 const BACKGROUND_MARK = "user://core-native/background-check"
+const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
+	"brain":preload("res://modules/screens/brain.gd"),"widgets":preload("res://modules/screens/widgets.gd"),
+	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd")}
+var screens = {}       # reader_mode -> its screen object
+var text_owner = []    # [screen, tag] while a screen waits for typed text
+
+func show_screen(screen):
+	reader_mode = screen.id
+	reader_body.show()
+	ui.queue_redraw()
+
+## A screen asks for one line of text; it gets it back in entry(text,tag).
+func ask_text(screen,placeholder,text,tag):
+	text_owner = [screen,tag]
+	ask_catalog("screen",placeholder,text)
 
 func _ready():
+	for id in SCREENS: screens[id] = SCREENS[id].new(self,id)
 	# A game and a console worker share this save, budget and notebooks.
 	workspace_lease = TCPServer.new()
 	# Below the ports Windows hands to outgoing connections, so unrelated programs do not look like a second Alderwick.
@@ -210,15 +223,10 @@ func _ready():
 			task_edit.text = ""
 			task_mode = "task")
 	task_edit.text_submitted.connect(func(text):
-		if task_mode=="media_copy":
-			var problem = starnet.copy_media(media_pick.connector,media_pick.file,text.strip_edges())
+		if task_mode=="screen":
 			task_edit.hide()
 			task_mode = "task"
-			var chosen = media_index
-			open_media()
-			media_index = chosen
-			connector_notice = "Copied into that resident's files." if problem=="" else problem
-			reader_body.show()
+			text_owner[0].entry(text,text_owner[1])
 			return
 		if task_mode=="plugin_residents":
 			var chosen = Array(text.split(",",false)).map(func(name): return name.strip_edges()).filter(func(name): return name!="")
@@ -236,9 +244,6 @@ func _ready():
 			return
 		if task_mode.begins_with("setup_"):
 			setup_entry(text)
-			return
-		if task_mode=="brain_edit":
-			brain_edit_entry(text)
 			return
 		if task_mode in ["catalog_residents","catalog_key"]:
 			catalog_entry(text)
@@ -634,7 +639,6 @@ func open_helper_panel(id):
 const TownReport = preload("res://town_report.gd")
 const TownBackup = preload("res://town_backup.gd")
 const LayoutGallery = preload("res://layout_gallery.gd")
-const Qr = preload("res://qr_code.gd")
 const TownSetup = preload("res://town_setup.gd")
 const Dossier = preload("res://resident_dossier.gd")
 var nr_q = 0                  # the new-resident interview: which question
@@ -650,87 +654,6 @@ var setup_note = ""
 var setup_resume = false      # reopen the guide when the AI setup page closes
 var setup_shown = false
 var start_over_armed = false
-const SecondBrainText = preload("res://second_brain.gd")
-var brain_view = "proposals"
-var brain_index = 0
-var brain_note = ""
-var phone_cache = {"link":"","grid":[]}
-var layout_names = []
-var layout_index = 0
-var layout_note = ""
-var report_note = ""
-
-func away_text():
-	var waiting = [[starnet.drafts.visible(starnet.connectors).filter(func(item): return item.status=="ready").size(),"reply draft(s) waiting for you"],
-		[starnet.inbox.rows.size(),"saved channel message(s) in the inbox"]]
-	return TownReport.away(starnet.budget.ledger.get("runs",[]),away_since,waiting)
-
-func open_brain(note=""):
-	removing = null
-	brain_note = note
-	reader_mode = "brain"
-	reader_body.show()
-	ui.queue_redraw()
-
-func brain_rows():
-	return starnet.brain.pending() if brain_view=="proposals" else starnet.brain.facts().get("facts",[])
-
-func brain_reader_copy():
-	var brain = starnet.brain
-	var counts = brain.stats()
-	var rows = brain_rows()
-	brain_index = clampi(brain_index,0,maxi(0,rows.size()-1))
-	var body = "No proposals waiting. Residents suggest facts with brain_propose, and when learning is on a finished task is read for facts." if brain_view=="proposals" else "The second brain holds no facts yet. Keep a proposal to add one."
-	var subtitle = "%s · %d kept fact(s) about %d thing(s) · learning from tasks: %s" % ["Proposals" if brain_view=="proposals" else "Kept facts",counts.get("relations",0),counts.get("entities",0),"on" if brain.learning() else "off"]
-	if not rows.is_empty():
-		var row = rows[brain_index]
-		body = "%s\n\n%s" % [SecondBrainText.sentence(row),"Suggested by %s on %s." % [row.get("by","a resident"),str(row.get("at","")).replace("T"," ")] if brain_view=="proposals" else "Trust %.2f · used %d times. Trust fades with age; keep or correct it to renew it." % [row.get("trust",0),row.get("used",0)]]
-		subtitle += " · %d of %d" % [brain_index+1,rows.size()]
-	if brain_note!="": body = brain_note+"\n\n"+body
-	var hint = "↑ / ↓   Browse     K   Keep     E   Edit     X   Discard     L   Kept facts     T   Learn from tasks     Esc   Close" if brain_view=="proposals" else "↑ / ↓   Browse     W   Wrong (lowers trust)     X   Forget     L   Proposals     T   Learn from tasks     Esc   Close"
-	return {"title":"Second brain","subtitle":subtitle,"body":body,"hint":hint}
-
-func brain_key(code):
-	var brain = starnet.brain
-	var rows = brain_rows()
-	if code in [KEY_UP,KEY_DOWN]:
-		removing = null
-		brain_note = ""
-		brain_index = clampi(brain_index+(-1 if code==KEY_UP else 1),0,maxi(0,rows.size()-1))
-		return
-	if code==KEY_L:
-		brain_view = "facts" if brain_view=="proposals" else "proposals"
-		brain_index = 0
-		brain_note = ""
-		return
-	if code==KEY_T:
-		brain.set_learning(not brain.learning())
-		brain_note = "Finished tasks will be read for facts. Each reading is one small model call, up to %d a day, and nothing is kept without your answer." % brain.DAILY_REFLECTIONS if brain.learning() else "Finished tasks are no longer read."
-		return
-	if rows.is_empty(): return
-	if brain_view=="proposals":
-		if code==KEY_K:
-			var problem = brain.keep(brain_index)
-			brain_note = "Kept." if problem=="" else problem
-		elif code==KEY_X:
-			brain.discard(brain_index)
-			brain_note = "Discarded."
-		elif code==KEY_E:
-			ask_catalog("brain_edit","subject | predicate | object | one short sentence",SecondBrainText.line_of(rows[brain_index]))
-	elif code in [KEY_W,KEY_X]:
-		var mark = "fact-%d-%s" % [int(rows[brain_index].id),str(code)]
-		if code==KEY_X and removing!=mark:
-			removing = mark
-			brain_note = "Press X again to forget this fact."
-			return
-		removing = null
-		var result = brain.feedback(int(rows[brain_index].id),"forget" if code==KEY_X else "wrong")
-		brain_note = "Forgotten." if result.get("deleted",false) and code==KEY_X else ("Trust lowered." if not result.get("deleted",false) else "Trust fell so low that it was forgotten.")
-
-func brain_edit_entry(text):
-	task_edit.hide()
-	task_mode = "task"
-	open_brain("Saved your edit." if starnet.brain.edit(brain_index,text) else "Not saved. Use: subject | predicate | object | sentence, up to 80 characters for each of the first three.")
 
 ## Adds a resident as one of StarNet's classes. Returns "" or the reason it could not.
 func recruit_class(class_id,chosen=""):
@@ -1011,81 +934,6 @@ func start_over():
 		return "This saves a backup of your town, then clears it the next time Alderwick starts: the town, factory, dashboard, memories, skills, second brain and jobs. Your keys, connectors, spending history and the residents' work files stay. Choose Start over again to confirm."
 	start_over_armed = false
 	return "Close and reopen Alderwick to start over. A backup is saved first, and the setup guide runs again." if starnet.guide.request_fresh() else "It could not be requested."
-
-func open_report(note=""):
-	removing = null
-	report_note = note
-	reader_mode = "report"
-	reader_body.show()
-	ui.queue_redraw()
-
-func report_reader_copy():
-	var saved = TownBackup.list()
-	var away = away_text()
-	var body = "Since you last closed Alderwick\n    "+(away.replace("\n","\n    ") if away!="" else "Nothing new.")
-	body += "\n\n"+TownReport.usage(starnet.budget.ledger.get("runs",[]),Time.get_unix_time_from_system()*1000.0)
-	var budget = starnet.budget
-	body += "\n\nPrices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Press P to fetch OpenRouter's public price list (nothing about you is sent).")
-	if budget.live_job!=null: body += "\n    Fetching…"
-	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
-	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills. Not keys, connectors, history or work files.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
-	if report_note!="": body = report_note+"\n\n"+body
-	return {"title":"Report","subtitle":"From saved records · no model is asked","body":body,"hint":"B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
-
-func open_layouts(note=""):
-	layout_names = LayoutGallery.list(layout_core())
-	layout_index = clampi(layout_index,0,maxi(0,layout_names.size()-1))
-	layout_note = note
-	reader_mode = "layouts"
-	reader_body.show()
-	ui.queue_redraw()
-
-func layout_core():
-	return ProjectSettings.globalize_path(starnet.core_dir())
-
-func layouts_reader_copy():
-	var body = "No layouts in the gallery yet. Press P to publish your factory's layout.\n\nFolder: "+LayoutGallery.folder()
-	var subtitle = "Factory layouts"
-	if not layout_names.is_empty():
-		var name = layout_names[layout_index]
-		subtitle = "%d of %d" % [layout_index+1,layout_names.size()]
-		body = "%s\n%s\n\nEnter installs it the next time Alderwick starts. Your current layout is kept as factory-before-gallery.json.\nFolder: %s" % [name,LayoutGallery.describe(name),LayoutGallery.folder()]
-	if layout_note!="": body = layout_note+"\n\n"+body
-	return {"title":"Layout gallery","subtitle":subtitle,"body":body,"hint":"↑ / ↓   Browse     Enter   Install at next start     P   Publish your layout     Esc   Close"}
-
-func layouts_key(code):
-	if code in [KEY_UP,KEY_DOWN]:
-		layout_note = ""
-		layout_index = clampi(layout_index+(-1 if code==KEY_UP else 1),0,maxi(0,layout_names.size()-1))
-	elif code==KEY_P:
-		var name = "layout-"+Time.get_datetime_string_from_system().replace(":","").replace("-","").replace("T","-")
-		var problem = LayoutGallery.publish(layout_core(),name)
-		open_layouts("Published as %s." % name if problem=="" else "Not published. "+problem)
-	elif not layout_names.is_empty():
-		var problem = LayoutGallery.request(layout_core(),layout_names[layout_index])
-		layout_note = "Close and reopen Alderwick to use %s." % layout_names[layout_index] if problem=="" else "Not installed. "+problem
-
-func report_key(code):
-	if code==KEY_G:
-		open_layouts()
-		return
-	if code==KEY_P:
-		starnet.budget.want_live(true)
-		report_note = "Fetching prices…"
-		return
-	if code==KEY_B:
-		removing = null
-		var made = TownBackup.make()
-		report_note = "Backed up to "+made+"." if made!="" else "The backup could not be written."
-		return
-	var saved = TownBackup.list()
-	if saved.is_empty(): report_note = "There is no backup yet."
-	elif str(removing)!="restore-"+saved[0]:
-		removing = "restore-"+saved[0]
-		report_note = "Press R again to restore %s the next time Alderwick starts." % saved[0]
-	else:
-		removing = null
-		report_note = "Close and reopen Alderwick to restore it." if TownBackup.request(saved[0]) else "The restore could not be requested."
 
 func orch_buttons():
 	var target = starnet.console_resident()
@@ -1705,39 +1553,6 @@ func catalog_entry(text):
 			"oauth":catalog_pick.get("oauth",false),"keyHeader":catalog_pick.get("keyHeader","")},starnet)
 	open_catalog("%s added." % catalog_pick.name if problem=="" else "Nothing was added. "+problem)
 
-func open_dashboard():
-	removing = null
-	connector_notice = ""
-	dashboard_index = 0
-	reader_mode = "widgets"
-	reader_body.show()
-	ui.queue_redraw()
-
-func widget_reader_copy():
-	var board = starnet.widgets
-	var body = "Nothing on the dashboard yet. Ask a resident to show a figure there."
-	if not board.ready: body = "The dashboard file could not be read."
-	elif not board.items.is_empty():
-		dashboard_index = clampi(dashboard_index,0,board.items.size()-1)
-		body = board.describe(dashboard_index,int(Time.get_unix_time_from_system()))
-	if connector_notice!="": body = connector_notice+"\n\n"+body
-	return {"title":"Dashboard","subtitle":"%d readouts · reported by residents" % board.items.size(),"body":body,"hint":"↑ / ↓   Select     X   Remove     Esc   Close"}
-
-func dashboard_key(code):
-	var items = starnet.widgets.items
-	if code in [KEY_UP,KEY_DOWN]:
-		removing = null
-		connector_notice = ""
-		dashboard_index = clampi(dashboard_index+(-1 if code==KEY_UP else 1),0,maxi(0,items.size()-1))
-	elif not items.is_empty():
-		var id = items[clampi(dashboard_index,0,items.size()-1)].id
-		if removing!="widget-"+id:
-			removing = "widget-"+id
-			connector_notice = "Press X again to remove this readout."
-		else:
-			removing = null
-			connector_notice = "Removed." if starnet.widgets.remove(id) else "Could not remove it."
-
 func connector_kind(row):
 	if row.kind=="mcp": return "MCP local program tools" if row.get("local",false) else "MCP server tools"
 	if row.kind=="read": return "Read-only data"
@@ -1817,7 +1632,7 @@ func access_rows():
 		feature("remote","Remote access",remote.running(),"Anyone with the token who can reach it can start tasks and approve actions.",remote.toggle),
 		feature("remote_network","Remote access on your network",remote.network,"Off: this PC only. Change it while remote access is off.",remote.toggle_network,"This PC only" if remote.network else "Use network")]
 	rows.append(feature("remote_anywhere","Remote access from anywhere (Tailscale)",remote.anywhere,"Needs Tailscale on this PC and on your phone, signed in to the same account. Only your own devices can connect. Change it while remote access is off.",remote.toggle_anywhere,"Stop using Tailscale" if remote.anywhere else "Use Tailscale"))
-	rows.append(feature("phone","Phone link (QR code)",remote.phone_link()!="","Scan it with your phone's camera. The code holds the token, so show it only to yourself.",open_phone,"Show QR code"))
+	rows.append(feature("phone","Phone link (QR code)",remote.phone_link()!="","Scan it with your phone's camera. The code holds the token, so show it only to yourself.",screens.phone.open,"Show QR code"))
 	# The token and certificate fingerprint must be readable in full, so each long one gets its own rows.
 	for line in remote.details():
 		var half = 60
@@ -1825,7 +1640,7 @@ func access_rows():
 			rows.append(feature("remote-info-%d" % rows.size(),"Connect with" if start==0 else "…",true,line.substr(start,half)))
 	rows.append(feature("dictation","Dictation",starnet.ai.get("dictation","")=="on","Hold F9 in a text box. The words go into the box for you to send.",starnet.dictation.toggle))
 	var saved = starnet.media_files().size()
-	rows.append(feature("media","Files from channels",saved>0,"%d saved. Residents get one only when you copy it." % saved,open_media if saved>0 else null,"Open"))
+	rows.append(feature("media","Files from channels",saved>0,"%d saved. Residents get one only when you copy it." % saved,screens.media.open if saved>0 else null,"Open"))
 	if not starnet.connectors.readable: return rows
 	for row in starnet.connectors.summaries():
 		if not row.get("oauth",false): continue
@@ -1837,53 +1652,6 @@ func access_rows():
 		rows.append(feature("signin-status","Sign-in progress",waiting,str(status.message)+(" At "+str(status.server) if waiting else ""),starnet.open_sign_in if waiting else null,"Open browser"))
 		if waiting: rows.append(feature("signin-cancel","Stop signing in",true,"Closes the waiting sign-in.",starnet.cancel_sign_in,"Cancel"))
 	return rows
-
-func open_media():
-	removing = null
-	connector_notice = ""
-	media_index = 0
-	reader_mode = "media"
-	return ""
-
-func media_reader_copy():
-	var rows = starnet.media_files()
-	var body = "No files have been saved from channels."
-	if not rows.is_empty():
-		media_index = clampi(media_index,0,rows.size()-1)
-		var lines = PackedStringArray()
-		# The selected file is first, so the one an action touches is always in view.
-		for i in rows.size():
-			var row = rows[(media_index+i)%rows.size()]
-			lines.append("%s %s · %d KB · from %s" % ["›" if i==0 else " ",row.file,row.bytes/1024+1,row.connector])
-		body = "\n".join(lines)+"\n\nFiles from other people are not checked for malware. Alderwick never opens or runs them."
-	if connector_notice!="": body = connector_notice+"\n\n"+body
-	return {"title":"Files from channels","subtitle":"%d saved" % rows.size(),"body":body,"hint":"↑ / ↓   Select     C   Copy to a resident     X   Delete     Esc   Close"}
-
-func media_key(code):
-	var rows = starnet.media_files()
-	if code in [KEY_UP,KEY_DOWN]:
-		removing = null
-		connector_notice = ""
-		media_index = clampi(media_index+(-1 if code==KEY_UP else 1),0,maxi(0,rows.size()-1))
-		return
-	if rows.is_empty(): return
-	var row = rows[clampi(media_index,0,rows.size()-1)]
-	if code==KEY_C:
-		media_pick = row
-		reader_body.hide()
-		reader_body.clear()
-		task_mode = "media_copy"
-		task_edit.placeholder_text = "Which resident gets %s? Type a name, then press Enter" % row.file
-		task_edit.text = ""
-		task_edit.show()
-		task_edit.grab_focus()
-	elif removing!="media-"+row.file:
-		removing = "media-"+row.file
-		connector_notice = "Press X again to delete this file."
-	else:
-		removing = null
-		var problem = starnet.delete_media(row.connector,row.file)
-		connector_notice = "Deleted." if problem=="" else problem
 
 func connector_feature(row,title):
 	return feature("connector-"+row.id,title+" · "+row.name,row.enabled,"For "+", ".join(PackedStringArray(row.residents))+".",
@@ -1929,34 +1697,6 @@ func feature_key(code):
 	elif index>=0:
 		feature_pick = rows[index].id
 		toggle_feature(feature_pick)
-
-func open_phone():
-	if starnet.remote.phone_link()=="": return "Turn on remote access first, set to your network or to Tailscale. This PC only has no link for a phone."
-	reader_mode = "phone"
-	reader_body.show()
-	return ""
-
-func phone_reader_copy():
-	var remote = starnet.remote
-	var body = "1. Point your phone's camera at the code and open the link.\n2. The phone will warn about the certificate. It is Alderwick's own. Compare the fingerprint below, then choose Advanced and continue.\n3. The page signs itself in. Then you can send tasks, approve or deny cards and cancel runs."
-	body += "\n\n" + ("This works from anywhere. Tailscale must be running on the phone, signed in to the same account." if remote.anywhere else "This works only on the same Wi-Fi. To use it from anywhere, turn on Tailscale in Features.")
-	body += "\n\nAnyone who sees this code can control Alderwick while remote access is on. Do not share a picture of it, and turn remote access off when you are done.\n\nCertificate SHA-256\n"+remote.fingerprint
-	return {"title":"Phone link","subtitle":remote.status_line(),"body":body,"hint":"Esc   Close"}
-
-## Draws the QR code at the right of the panel and returns the width it took, 0 when the link does not fit a code.
-func draw_phone_qr(r,top):
-	var link = starnet.remote.phone_link()
-	if phone_cache.link!=link: phone_cache = {"link":link,"grid":Qr.matrix(link)}
-	var grid = phone_cache.grid
-	if grid.is_empty(): return 0
-	var cell = 7
-	var side = (grid.size()+8)*cell
-	var origin = Vector2(r.end.x-side-30,top)
-	ui.draw_rect(Rect2(origin,Vector2(side,side)),Color.WHITE)
-	for y in grid.size():
-		for x in grid.size():
-			if grid[y][x]: ui.draw_rect(Rect2(origin+Vector2((x+4)*cell,(y+4)*cell),Vector2(cell,cell)),Color.BLACK)
-	return side
 
 func feature_reader_copy():
 	var rows = feature_rows()
@@ -2009,23 +1749,18 @@ func draw_reader():
 	var r = Rect2((size.x-wd)/2,24,wd,size.y-48)
 	panel(r,"10242df9",14,"45626a")
 	panel(Rect2(r.position,Vector2(wd,87)),"19343b",12)
+	var screen = screens.get(reader_mode)
 	var copy
 	match reader_mode:
 		"skills": copy = skill_reader_copy()
 		"history": copy = history_reader_copy()
 		"connectors": copy = connector_reader_copy()
 		"catalog": copy = catalog_reader_copy()
-		"layouts": copy = layouts_reader_copy()
-		"brain": copy = brain_reader_copy()
-		"widgets": copy = widget_reader_copy()
-		"report": copy = report_reader_copy()
 		"inbox": copy = inbox_reader_copy()
 		"quests": copy = quest_reader_copy()
 		"jobs": copy = job_reader_copy()
 		"features": copy = feature_reader_copy()
-		"phone": copy = phone_reader_copy()
-		"media": copy = media_reader_copy()
-		_: copy = memory_reader_copy()
+		_: copy = screen.copy() if screen else memory_reader_copy()
 	label(r.position.x+28,r.position.y+43,copy.title,31,INK,serif,wd-260)
 	if explorer.mode!=explorer.View.ATLAS:
 		chip(Rect2(r.end.x-210,r.position.y+16,105,34),"Minimize","minimize_reader")
@@ -2046,7 +1781,8 @@ func draw_reader():
 	var top = r.position.y+98
 	reader_body.position = Vector2(r.position.x+30,top)
 	reader_body.size = Vector2.ZERO if copy.has("rows") else Vector2(wd-60,buttons_top-top-10)
-	if reader_mode=="phone": reader_body.size.x = wd-60-draw_phone_qr(r,top)-24
+	var aside = screen.aside(r,top) if screen else 0
+	if aside>0: reader_body.size.x = wd-60-aside-24
 	if copy.has("rows"): draw_features(r,copy.rows,top,buttons_top-fs(12)-8)
 	if reader_body.text!=copy.body:
 		reader_body.text = copy.body
@@ -2448,6 +2184,12 @@ func _input(e):
 				feature_key(KEY_UP if e.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_DOWN)
 			overlay_mouse(e)
 		if e is InputEventKey and e.pressed and (not e.echo or e.keycode in [KEY_UP,KEY_DOWN]):
+			var screen = screens.get(reader_mode)
+			if screen and e.keycode in screen.keys():
+				screen.key(e.keycode)
+				ui.queue_redraw()
+				get_viewport().set_input_as_handled()
+				return
 			if reader_mode=="features" and e.keycode in [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER,KEY_F]:
 				if e.keycode==KEY_F:
 					reader_body.hide()
@@ -2456,21 +2198,11 @@ func _input(e):
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
-			if reader_mode=="media" and e.keycode in [KEY_UP,KEY_DOWN,KEY_C,KEY_X]:
-				media_key(e.keycode)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
 			if reader_mode=="catalog" and e.keycode in [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]:
 				if e.keycode in [KEY_UP,KEY_DOWN]:
 					connector_notice = ""
 					catalog_index = maxi(0,catalog_index+(-1 if e.keycode==KEY_UP else 1))
 				else: catalog_add()
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="widgets" and e.keycode in [KEY_UP,KEY_DOWN,KEY_X]:
-				dashboard_key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
@@ -2486,21 +2218,6 @@ func _input(e):
 				return
 			if reader_mode=="setup" and e.keycode in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_ENTER,KEY_KP_ENTER,KEY_S,KEY_B,KEY_X,KEY_E,KEY_A,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9]:
 				setup_key(e.keycode)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="brain" and e.keycode in [KEY_UP,KEY_DOWN,KEY_K,KEY_E,KEY_X,KEY_W,KEY_L,KEY_T]:
-				brain_key(e.keycode)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="layouts" and e.keycode in [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER,KEY_P]:
-				layouts_key(e.keycode)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="report" and e.keycode in [KEY_B,KEY_R,KEY_P,KEY_G]:
-				report_key(e.keycode)
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
@@ -2617,9 +2334,9 @@ func _input(e):
 				KEY_I: open_inbox()
 				KEY_G: task_note = starnet.cycle_engine(-1)
 				KEY_A: task_note = starnet.toggle_read_aloud()
-				KEY_D: open_dashboard()
-				KEY_U: open_report()
-				KEY_S: open_brain()
+				KEY_D: screens.widgets.open()
+				KEY_U: screens.report.open()
+				KEY_S: screens.brain.open()
 				KEY_B: task_note = starnet.toggle_webhooks()
 				KEY_M: open_memory(-1)
 				KEY_V: open_model_editor(-1)

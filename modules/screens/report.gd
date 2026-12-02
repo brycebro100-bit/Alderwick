@@ -1,0 +1,45 @@
+extends "res://modules/screens/screen.gd"
+## The town report: time away, spending, prices and backups. Reads saved records only.
+
+const TownReport = preload("res://town_report.gd")
+const TownBackup = preload("res://town_backup.gd")
+
+func keys(): return [KEY_B,KEY_R,KEY_P,KEY_G,KEY_UP,KEY_DOWN]
+
+func away_text():
+	var waiting = [[starnet.drafts.visible(starnet.connectors).filter(func(item): return item.status=="ready").size(),"reply draft(s) waiting for you"],
+		[starnet.inbox.rows.size(),"saved channel message(s) in the inbox"]]
+	return TownReport.away(starnet.budget.ledger.get("runs",[]),town.away_since,waiting)
+
+func copy():
+	var saved = TownBackup.list()
+	var away = away_text()
+	var body = "Since you last closed Alderwick\n    "+(away.replace("\n","\n    ") if away!="" else "Nothing new.")
+	body += "\n\n"+TownReport.usage(starnet.budget.ledger.get("runs",[]),Time.get_unix_time_from_system()*1000.0)
+	var budget = starnet.budget
+	body += "\n\nPrices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Press P to fetch OpenRouter's public price list (nothing about you is sent).")
+	if budget.live_job!=null: body += "\n    Fetching…"
+	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
+	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills. Not keys, connectors, history or work files.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
+	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
+
+func key(code):
+	match code:
+		KEY_UP,KEY_DOWN: removing = null
+		KEY_G: town.screens.layouts.open()
+		KEY_P:
+			starnet.budget.want_live(true)
+			note = "Fetching prices…"
+		KEY_B:
+			removing = null
+			var made = TownBackup.make()
+			note = "Backed up to "+made+"." if made!="" else "The backup could not be written."
+		KEY_R:
+			var saved = TownBackup.list()
+			if saved.is_empty(): note = "There is no backup yet."
+			elif str(removing)!="restore-"+saved[0]:
+				removing = "restore-"+saved[0]
+				note = "Press R again to restore %s the next time Alderwick starts." % saved[0]
+			else:
+				removing = null
+				note = "Close and reopen Alderwick to restore it." if TownBackup.request(saved[0]) else "The restore could not be requested."
