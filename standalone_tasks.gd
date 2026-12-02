@@ -177,13 +177,13 @@ func run():
 
 ## Writes reply drafts that are waiting. Nothing is sent. Returns false after a cancellation.
 func write_drafts():
-	controller.collect_replies()
-	if not controller.drafting(): return true
-	controller.run_drafts = true
-	while controller.drafting():
+	controller.replies.collect()
+	if not controller.replies.busy(): return true
+	controller.replies.in_console = true
+	while controller.replies.busy():
 		var decision = read_json("decision.json")
 		if (decision is Dictionary and decision.get("action")=="cancel") or owner_gone():
-			if not controller.draft_run.is_empty(): controller.cancel_run(controller.draft_run.resident)
+			if not controller.replies.writing.is_empty(): controller.cancel_run(controller.replies.writing.resident)
 			finish("cancelled","",130)
 			return false
 		write_status({"status":"running","text":""})

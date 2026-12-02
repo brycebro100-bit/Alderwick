@@ -251,7 +251,7 @@ func activate(id):
 		"cap_run_-","cap_run_+","cap_resident_day_-","cap_resident_day_+","cap_town_day_-","cap_town_day_+",\
 		"cap_perRun_-","cap_perRun_+","cap_perAgent_-","cap_perAgent_+","cap_perDay_-","cap_perDay_+","cap_global_-","cap_global_+":
 			var key = id.substr(4,id.length()-6)
-			var message = town.starnet.adjust_budget_cap(ai_engine,key,1 if id.ends_with("+") else -1)
+			var message = town.starnet.adjust_budget_cap(key,1 if id.ends_with("+") else -1)
 			if message!="": say(message)
 		"ai_engine":
 			ai_engine = "native" if ai_engine=="core" else "core"
@@ -402,12 +402,12 @@ func _draw():
 		box(r,Color("0c1820f5"),14,Color("2d5a68"))
 		text(r.position.x+32,r.position.y+52,"AI setup",30,Color("eaf9ff"),town.serif)
 		var sn = town.starnet
-		var caps = sn.cap_values(ai_engine)
+		var caps = sn.cap_values()
 		var cap_rows = [["run","Max per task"],["resident_day","Per resident / day"],["town_day","Whole town / day"]]
 		button(Rect2(r.position.x+32,r.position.y+92,190,36),"Connection","ai_connection",not budget_view)
 		button(Rect2(r.position.x+230,r.position.y+92,190,36),"Spending limits","ai_budget",budget_view)
 		var cy = r.position.y+197
-		var budget_text = "SHARED TOWN BUDGET  ·  "+sn.spend_today(ai_engine)
+		var budget_text = "SHARED TOWN BUDGET  ·  "+sn.spend_today()
 		if budget_view: text(r.position.x+36,cy-10,budget_text,14,Color("7aebe1"),town.mono)
 		for cap in (cap_rows if budget_view else []):
 			text(r.position.x+36,cy+20,cap[1],15,Color("cfe6ee"))

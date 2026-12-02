@@ -151,7 +151,7 @@ static func disabled_skills(controller):
 ## Starts a look when one is due and nothing else is running. now is real time in seconds.
 func check(controller,now):
 	if run!=null or not ready or not state.on or not controller.quests.ready: return
-	if not controller.streams.is_empty() or controller.workflow_active() or controller.drafting() or not controller.native_ready(): return
+	if not controller.streams.is_empty() or controller.workflow_active() or controller.replies.busy() or not controller.native_ready(): return
 	var key = context_key(controller.quests.items,state.goal,state.steps)
 	if not due(now,key): return
 	if not state.steps.is_empty() and current_step().is_empty():

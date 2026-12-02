@@ -7,7 +7,7 @@ var displayed = {}   # {draft} or {row, resident}: what Enter and X act on
 func keys(): return [KEY_UP,KEY_DOWN,KEY_R,KEY_X,KEY_ENTER,KEY_KP_ENTER]
 
 func open(text=""):
-	starnet.draft_note = ""
+	starnet.replies.note = ""
 	index = 0
 	displayed = {}
 	return super(text)
@@ -45,7 +45,7 @@ func copy():
 			if assigned>=-1:
 				body += "\n\nPress Enter to share this text with the configured model for %s to summarize." % starnet.name_of(assigned)
 				hint = "↑ / ↓   Browse     Enter   Summarize     R   Check channels     Esc   Close"
-	var shown = note if note!="" else starnet.draft_note
+	var shown = note if note!="" else starnet.replies.note
 	if shown!="": body = shown+"\n\n"+body
 	return {"title":"Channel inbox","subtitle":subtitle,"body":body,"hint":hint}
 
@@ -55,7 +55,7 @@ func key(code):
 			removing = null
 			note = ""
 			displayed = {}
-			starnet.draft_note = ""
+			starnet.replies.note = ""
 			index = step(index,code,entries().size())
 		KEY_R:
 			note = ""
@@ -73,9 +73,9 @@ func key(code):
 				note = "Draft discarded." if starnet.drafts.discard(displayed.draft) else "Could not discard the draft."
 		KEY_ENTER,KEY_KP_ENTER:
 			if displayed.has("draft"):
-				note = starnet.send_draft(displayed.draft)
+				note = starnet.replies.send(displayed.draft)
 				if note=="": note = "Sending…"
-				starnet.draft_note = ""
+				starnet.replies.note = ""
 			elif not displayed.is_empty():
 				note = starnet.summarize_inbox(displayed.row,displayed.resident)
 				if note=="": note = "Summary task started."

@@ -531,7 +531,7 @@ func screen_overlay():
 	var model = str(starnet.model_for(id)).left(32)
 	var link = ("Native" if engine=="native" else ("Core" if starnet.connected() else "Core offline"))
 	if model!="": link += "  ·  "+model
-	if engine=="native" or starnet.connected(): link += "  ·  "+starnet.spend_today(engine)
+	if engine=="native" or starnet.connected(): link += "  ·  "+starnet.spend_today()
 	var lw = mono.get_string_size(link,HORIZONTAL_ALIGNMENT_LEFT,-1,fs(13)).x
 	label(r.end.x-lw,r.position.y-26,link,fs(13),"6dffb0" if engine=="native" or starnet.connected() else "ffc65e",mono)
 	task_edit.position = Vector2(r.position.x,r.end.y+16)
@@ -905,7 +905,7 @@ func orch_overlay():
 		if starnet.workflow_active(): st = "%s · %d/%d · %s%s" % [flow.name,flow.position+1,flow.steps.size(),starnet.name_of(target),together]
 		elif not starnet.run_active(-1): st = "%s · %s" % [flow.name,flow.status.capitalize()]
 	var engine = rec.get("engine","core") if starnet.run_active(target) else starnet.engine_for(target)
-	label(r.position.x+30,r.position.y+72,"%s  ·  %s  ·  %s" % ["NATIVE CONNECTION" if engine=="native" else "NODE RELAY",st,starnet.spend_today(engine)],fs(12),"d9c27a",mono,wd-60)
+	label(r.position.x+30,r.position.y+72,"%s  ·  %s  ·  %s" % ["NATIVE CONNECTION" if engine=="native" else "NODE RELAY",st,starnet.spend_today()],fs(12),"d9c27a",mono,wd-60)
 	var model = str(starnet.model_for(target))
 	if model!="": label(r.position.x+30,r.position.y+96,"Model  ·  "+model,fs(12),"bfe9f5",mono,wd-60)
 	var y = r.position.y+124
