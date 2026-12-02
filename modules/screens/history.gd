@@ -1,0 +1,81 @@
+extends "res://modules/screens/screen.gd"
+## A resident's recent runs (the Orchestrator's when resident is -1), with a star rating for each.
+
+var resident = -1
+var index = 0
+
+func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]
+
+func open_for(resident_id):
+	resident = resident_id
+	index = 0
+	return open()
+
+func runs():
+	return starnet.run_history(resident).get("runs",[])
+
+## Stars (1 to 5, or 0 to clear) for the run shown, kept with its saved record.
+func rate(stars):
+	var rows = runs()
+	if rows.is_empty(): return
+	var row = rows[clampi(index,0,rows.size()-1)]
+	if stars==0: row.erase("rating")
+	else: row.rating = float(stars)
+	starnet.budget.save_ledger()
+
+func key(code):
+	if code in [KEY_UP,KEY_DOWN]: index = step(index,code,runs().size())
+	else: rate(code-KEY_0)
+
+func copy():
+	var snapshot = starnet.run_history(resident)
+	var rows = snapshot.get("runs",[])
+	var subtitle = "Recent runs"
+	var notice = str(snapshot.get("message",""))
+	var body = notice if notice!="" else "No recent runs."
+	if not rows.is_empty():
+		index = clampi(index,0,rows.size()-1)
+		var row = rows[index]
+		var engine = row.get("engine","native")
+		var reason = str(row.get("end",""))
+		var outcome = {"done":"Completed","end":"Completed","error":"Failed","cancelled":"Cancelled",
+			"max_turns":"Turn limit","budget":"Budget stop"}.get(reason,reason.capitalize())
+		subtitle += "  ·  %s  ·  %d of %d  ·  %s" % ["Native" if engine=="native" else "Node relay",index+1,rows.size(),outcome]
+		var task = str(row.get("title","")).strip_edges()
+		body = task if task!="" else "Task title unavailable."
+		var at = str(row.get("at","")).replace("T"," ")
+		var model = str(row.get("model","")).strip_edges()
+		body += "\n\n%s%s" % [at,("  ·  "+model) if at!="" and model!="" else model]
+		var tokens = int(row.get("in",0))+int(row.get("out",0))
+		var cost = "$%.4f" % float(row.get("usd",0))
+		if row.get("unmetered",false): cost = "unmetered"
+		elif row.get("unpriced",false): cost = "price unavailable"
+		elif row.get("usageMissing",false): cost = "at least "+cost
+		elif row.get("source")=="estimate": cost = "estimated "+cost
+		body += "\n%d tokens  ·  %s" % [tokens,cost]
+		body += "\nRating: "+("★".repeat(int(row.rating))+"☆".repeat(5-int(row.rating)) if row.get("rating") is float else "not rated. Press 1 to 5 to rate this work.")
+		body += outputs_copy(row)
+		var reply = str(row.get("preview","")).strip_edges()
+		if reply!="": body += "\n\n"+reply
+		if notice!="": body = notice+"\n\n"+body
+	return {"title":starnet.name_of(resident)+" · Run history","subtitle":subtitle,"body":body,
+		"hint":"↑ / ↓   Browse runs      1-5   Rate (0 clears)      J / Esc   Close"}
+
+func outputs_copy(row):
+	var sections = PackedStringArray()
+	var deliverable = row.get("deliverable")
+	if deliverable is Dictionary:
+		var title = str(deliverable.get("title","")).strip_edges()
+		var summary = str(deliverable.get("summary","")).strip_edges()
+		if title!="":
+			sections.append("Deliverable note\n"+title+("\n"+summary if summary!="" else ""))
+	var artifacts = row.get("artifacts",[])
+	if artifacts is Array:
+		var outputs = PackedStringArray()
+		for artifact in artifacts:
+			if not artifact is Dictionary: continue
+			var location = str(artifact.get("path",artifact.get("target",""))).strip_edges()
+			if location!="":
+				outputs.append("• "+location)
+		if not outputs.is_empty(): sections.append("Recorded outputs\n"+"\n".join(outputs))
+	return "\n\n"+"\n\n".join(sections) if not sections.is_empty() else ""

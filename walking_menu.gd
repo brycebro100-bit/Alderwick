@@ -123,15 +123,11 @@ func open_action(t,id):
 			explorer.active = false
 			if id=="helpers": t.open_helper_panel(-1)
 			if id=="workflow": t.open_workflow_picker()
-		"memory": t.open_memory(resident)
-		"history": t.open_history(resident)
-		"skills": t.open_skills()
+		"memory","history": t.screens[id].open_for(resident)
 		"quests","jobs": t.open_log(id)
 		"dashboard": t.screens.widgets.open()
-		"brain","report","layouts","media","phone": t.screens[id].open()
-		"inbox": t.open_inbox()
-		"connections": t.open_connectors()
-		"catalog": t.open_catalog()
+		"skills","brain","report","layouts","media","phone","inbox","catalog": t.screens[id].open()
+		"connections": t.screens.connectors.open()
 		"setup": t.open_setup()
 		"features": t.open_features()
 		"save":

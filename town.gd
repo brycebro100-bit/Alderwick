@@ -60,15 +60,11 @@ var model_resident = -1
 var question_permission = null
 var question_resident = -1
 var workflow_picker: FileDialog
-var connector_picker: FileDialog
 var quest_picker: FileDialog
 var quest_index = 0
 var job_index = 0
 var shown_id = 0
 var held_job = 0
-var catalog = []          # ready-made connector entries
-var catalog_index = 0
-var catalog_pick = {}     # the entry being added, with the residents chosen for it
 var away_since = -1.0     # stays negative in console, scheduled and editor runs, which are not the player's visit
 
 func player_visit():
@@ -78,22 +74,10 @@ func player_visit():
 func _exit_tree():
 	# Only a game that held the workspace and loaded the town records when it closed.
 	if away_since>=0: TownReport.mark_seen(Time.get_unix_time_from_system()*1000.0)
-var plugin_path = ""
 var log_note = ""
-var connector_index = 0
-var connector_notice = ""
 var removing = null   # the connector or schedule that a second X press removes
-var inbox_index = 0
-var displayed_inbox = {}
-var inbox_note = ""
 var reader_body = RichTextLabel.new()
 var reader_mode = ""
-var skill_index = 0
-var history_resident = -1
-var history_index = 0
-var memory_resident = -1
-var memory_index = 0
-var memory_native = []
 var render_scale = 1.0
 var min_font = 11         # smallest canvas size that still draws about 11 real pixels
 var card_seen = null      # the approval card on screen, and when it first appeared
@@ -107,7 +91,10 @@ var workspace_lease: TCPServer
 const BACKGROUND_MARK = "user://core-native/background-check"
 const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
 	"brain":preload("res://modules/screens/brain.gd"),"widgets":preload("res://modules/screens/widgets.gd"),
-	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd")}
+	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd"),
+	"memory":preload("res://modules/screens/memory.gd"),"skills":preload("res://modules/screens/skills.gd"),
+	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
+	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -117,9 +104,9 @@ func show_screen(screen):
 	ui.queue_redraw()
 
 ## A screen asks for one line of text; it gets it back in entry(text,tag).
-func ask_text(screen,placeholder,text,tag):
+func ask_text(screen,placeholder,text,tag,secret=false):
 	text_owner = [screen,tag]
-	ask_catalog("screen",placeholder,text)
+	ask_catalog("screen",placeholder,text,secret)
 
 func _ready():
 	for id in SCREENS: screens[id] = SCREENS[id].new(self,id)
@@ -228,25 +215,11 @@ func _ready():
 			task_mode = "task"
 			text_owner[0].entry(text,text_owner[1])
 			return
-		if task_mode=="plugin_residents":
-			var chosen = Array(text.split(",",false)).map(func(name): return name.strip_edges()).filter(func(name): return name!="")
-			task_edit.hide()
-			task_mode = "task"
-			var made = starnet.ResidentConnectors.plugin_definition(plugin_path,chosen,ProjectSettings.globalize_path(starnet.core_dir()).path_join("node.exe"))
-			var problem = made.get("error","")
-			if problem=="" and starnet.connectors.items.has(str(made.definition.id)): problem = "A connector with that ID exists. Remove it first."
-			if problem=="": problem = starnet.connectors.register(made.definition,starnet)
-			open_connectors()
-			connector_notice = "Plugin added." if problem=="" else "Nothing was added. "+problem
-			return
 		if task_mode=="newres_answer":
 			newres_entry(text)
 			return
 		if task_mode.begins_with("setup_"):
 			setup_entry(text)
-			return
-		if task_mode in ["catalog_residents","catalog_key"]:
-			catalog_entry(text)
 			return
 		if task_mode=="model":
 			task_note = starnet.set_model_override(model_resident,text)
@@ -545,7 +518,7 @@ func click(id):
 		var rec = starnet.runs.get(target)
 		if rec and rec.get("consent")!=null and is_same(rec.consent,card_seen) and Time.get_ticks_msec()-card_since>=500:
 			press(KEY_Y if id=="card:yes" else KEY_N)
-	elif id.begins_with("crew:"): open_history(int(id.substr(5)))
+	elif id.begins_with("crew:"): screens.history.open_for(int(id.substr(5)))
 	elif id.begins_with("sched:"):
 		var entries = starnet.schedule_entries()
 		var index = int(id.substr(6))
@@ -1176,39 +1149,6 @@ func open_model_editor(resident_id):
 	task_edit.grab_focus()
 	task_edit.select_all()
 
-func open_memory(resident_id):
-	reader_mode = "memory"
-	memory_resident = resident_id
-	memory_index = 0
-
-	memory_native = starnet.request_memory(resident_id)
-	reader_body.show()
-	ui.queue_redraw()
-
-func open_skills():
-	reader_mode = "skills"
-
-	reader_body.show()
-	ui.queue_redraw()
-
-func open_connectors():
-	removing = null
-	reader_mode = "connectors"
-	connector_index = 0
-	connector_notice = ""
-	reader_body.show()
-	ui.queue_redraw()
-
-func open_inbox():
-	removing = null
-	starnet.draft_note = ""
-	reader_mode = "inbox"
-	inbox_index = 0
-	displayed_inbox = {}
-	inbox_note = ""
-	reader_body.show()
-	ui.queue_redraw()
-
 func open_log(mode):
 	removing = null
 	log_note = ""
@@ -1400,114 +1340,7 @@ func log_key(code):
 		_: return false
 	return true
 
-func inbox_entries():
-	return starnet.drafts.visible(starnet.connectors)+starnet.inbox.visible(starnet.connectors)
-
-func inbox_reader_copy():
-	var rows = inbox_entries()
-	var body = "No messages collected yet."
-	var hint = "R   Check watched channels     Esc   Close"
-	var subtitle = starnet.inbox.notice
-	if not starnet.inbox.readable: body = "The saved inbox could not be read."
-	displayed_inbox = {}
-	if not rows.is_empty():
-		inbox_index = clampi(inbox_index,0,rows.size()-1)
-		var row = rows[inbox_index]
-		if row.has("status"):
-			var entry = starnet.connectors.items[row.connector]
-			displayed_inbox = {"draft":row.id}
-			subtitle = "%s draft · %d of %d" % [entry.name,inbox_index+1,rows.size()]
-			var state = {"waiting":"Waiting to be written","writing":"Being written","ready":"Ready for review","sending":"Sending","failed":"Not sent"}[row.status]
-			body = "%s · by %s\n%s%s\nTo %s %s\n\n%s" % [row.title,row.resident,state,": "+row.note if row.note!="" else "",
-				"everyone in the Signal group" if starnet.Channels.is_group(entry) else starnet.Channels.platform(entry.kind),entry.channel_id,row.text]
-			hint = "↑ / ↓   Browse     X   Discard     R   Check channels     Esc   Close"
-			if row.status=="ready": hint = "↑ / ↓   Browse     Enter   Send exactly this     X   Discard     Esc   Close"
-		else:
-			var assigned = starnet.inbox_resident(row)
-			displayed_inbox = {"row":row,"resident":assigned}
-			subtitle = "%s · %d of %d" % [row.name,inbox_index+1,rows.size()]
-			var from = row.author
-			if row.get("sender","") not in ["",row.author]: from += " (sender ID %s)" % row.sender
-			body = "%s · %s\n\n%s" % [from,row.timestamp,row.text]
-			hint = "↑ / ↓   Browse     R   Check channels     Esc   Close"
-			if assigned>=-1:
-				body += "\n\nPress Enter to share this text with the configured model for %s to summarize." % starnet.name_of(assigned)
-				hint = "↑ / ↓   Browse     Enter   Summarize     R   Check channels     Esc   Close"
-	var note = inbox_note if inbox_note!="" else starnet.draft_note
-	if note!="": body = note+"\n\n"+body
-	return {"title":"Channel inbox","subtitle":subtitle,"body":body,"hint":hint}
-
-func import_connector():
-	if connector_picker==null:
-		connector_picker = FileDialog.new()
-		connector_picker.title = "Import an Alderwick connector"
-		connector_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		connector_picker.access = FileDialog.ACCESS_FILESYSTEM
-		connector_picker.add_filter("*.json","Connector")
-		add_child(connector_picker)
-		connector_picker.file_selected.connect(func(path):
-			var file = FileAccess.open(path,FileAccess.READ)
-			if file==null or file.get_length()>65536:
-				connector_notice = "Choose a readable connector JSON file under 64 KB."
-				return
-			if path.get_file()=="alderwick-plugin.json":
-				ask_plugin(path)
-				return
-			var definition = JSON.parse_string(file.get_as_text().trim_prefix("\ufeff"))
-			connector_notice = starnet.save_connector(definition)
-			if connector_notice=="": connector_notice = "Connector saved."
-		)
-	connector_picker.popup_centered_ratio(0.7)
-
-func ask_plugin(path):
-	plugin_path = path
-	reader_body.hide()
-	reader_body.clear()
-	task_mode = "plugin_residents"
-	task_edit.placeholder_text = "This plugin is a program that will run on your PC. Which residents may ask to use it?"
-	task_edit.text = ""
-	task_edit.show()
-	task_edit.grab_focus()
-
-func connector_reader_copy():
-	var rows = starnet.connectors.summaries()
-	var body = "No connectors configured."
-	if not starnet.connectors.readable:
-		body = "The connector settings could not be read."
-	elif not rows.is_empty():
-		connector_index = clampi(connector_index,0,rows.size()-1)
-		var row = rows[connector_index]
-		body = "%s · %s\n%s · %s\n%s\nAllowed residents: %s\n\n%d of %d" % [
-			row.name,"Enabled" if row.enabled else "Disabled",row.id,row.host,
-			connector_kind(row),", ".join(PackedStringArray(row.residents)),connector_index+1,rows.size()]
-	if connector_notice!="": body = connector_notice+"\n\n"+body
-	return {"title":"External connectors","subtitle":"Data and messaging","body":body,
-		"hint":"I   Import     C   Catalog     ↑ / ↓   Browse     P   Enable / disable     X   Remove     Esc   Close"}
-
-func open_catalog(note=""):
-	if catalog.is_empty():
-		var saved = JSON.parse_string(FileAccess.get_file_as_string("res://connector_catalog.json"))
-		if saved is Array: catalog = saved
-	removing = null
-	connector_notice = note
-	reader_mode = "catalog"
-	reader_body.show()
-	ui.queue_redraw()
-
-func catalog_reader_copy():
-	var body = "The catalog could not be read."
-	var subtitle = ""
-	if not catalog.is_empty():
-		catalog_index = clampi(catalog_index,0,catalog.size()-1)
-		var row = catalog[catalog_index]
-		subtitle = "%d of %d" % [catalog_index+1,catalog.size()]
-		body = "%s · %s%s\n%s\n\n%s\n%s\n\nThe service receives what you approve sending in each call." % [row.name,row.category,
-			" · already added" if starnet.connectors.items.has(row.id) else "",row.about,row.url,
-			"Needs an API key from the service." if row.key else ("Needs you to sign in. Use Settings > Sign-in after adding it." if row.get("oauth",false) else "No key needed.")]
-	if connector_notice!="": body = connector_notice+"\n\n"+body
-	return {"title":"Connector catalog","subtitle":subtitle,"body":body,"hint":"Enter   Add     ↑ / ↓   Browse     Esc   Close"}
-
-func ask_catalog(mode,placeholder,text):
+func ask_catalog(mode,placeholder,text,secret=false):
 	if (mode.begins_with("setup_") or mode=="newres_answer") and input_prior_orch==null:
 		input_prior_orch = orch_open
 		orch_open = true
@@ -1515,57 +1348,10 @@ func ask_catalog(mode,placeholder,text):
 	reader_body.clear()
 	task_mode = mode
 	task_edit.placeholder_text = placeholder
-	task_edit.secret = mode=="catalog_key"
+	task_edit.secret = secret
 	task_edit.text = text
 	task_edit.show()
 	task_edit.grab_focus()
-
-func catalog_add():
-	if catalog.is_empty(): return
-	var row = catalog[catalog_index]
-	if starnet.connectors.items.has(row.id):
-		connector_notice = "%s is already added. Remove it first to set it up again." % row.name
-		return
-	catalog_pick = row.duplicate()
-	ask_catalog("catalog_residents","Who may use %s? Resident names or Orchestrator, separated by commas" % row.name,"Orchestrator")
-
-## Takes the residents, then the key when one is needed, and saves the connector. Nothing is contacted.
-func catalog_entry(text):
-	if task_mode=="catalog_residents":
-		catalog_pick.residents = Array(text.split(",",false)).map(func(name): return name.strip_edges()).filter(func(name): return name!="")
-		if catalog_pick.residents.is_empty() or not catalog_pick.residents.all(func(name): return starnet.find_resident(name)>=-1):
-			task_edit.hide()
-			task_mode = "task"
-			open_catalog("Nothing was added. Use resident names or Orchestrator.")
-			return
-		if catalog_pick.key:
-			ask_catalog("catalog_key","Paste the %s API key, then press Enter" % catalog_pick.name,"")
-			return
-		text = ""
-	var needs_key = catalog_pick.key
-	task_edit.hide()
-	task_edit.text = ""
-	task_mode = "task"
-	var problem = "No key was entered."
-	if not needs_key or text.strip_edges()!="":
-		problem = "It was added meanwhile." if starnet.connectors.items.has(catalog_pick.id) else starnet.connectors.register({"id":catalog_pick.id,"kind":"mcp",
-			"name":catalog_pick.name,"url":catalog_pick.url,"residents":catalog_pick.residents,"bearer":text.strip_edges(),
-			"oauth":catalog_pick.get("oauth",false),"keyHeader":catalog_pick.get("keyHeader","")},starnet)
-	open_catalog("%s added." % catalog_pick.name if problem=="" else "Nothing was added. "+problem)
-
-func connector_kind(row):
-	if row.kind=="mcp": return "MCP local program tools" if row.get("local",false) else "MCP server tools"
-	if row.kind=="read": return "Read-only data"
-	if row.kind=="images": return "Image service"
-	if row.kind=="shell": return "Runs PowerShell commands you approve"
-	if row.kind=="api": return "Keyed web requests under %s" % row.base
-	if row.kind=="browser": return "Isolated browser for pages and apps you approve"
-	if row.kind=="desktop": return "Sees your screen and uses your mouse and keyboard when you approve"
-	if row.kind=="speech": return "Speaks text into sound files you approve"
-	if row.kind=="gmail": return "Gmail: reads and sends mail you approve"
-	var abilities = ("send" if row.send else "")+(" and " if row.send and row.receive else "")+("read" if row.receive else "")
-	var automatic = " · replies by itself, up to %d an hour" % row.autoSend if row.has("autoSend") else ""
-	return "%s channel (%s)%s%s" % [starnet.Channels.platform(row.kind),abilities," · watched" if row.get("watch",false) else "",automatic]
 
 const KIND_NAMES = {"shell":"Shell commands","mcp":"MCP tools","api":"Web API requests","images":"Image service","read":"Read-only data",
 	"browser":"Browser","desktop":"Desktop control","gmail":"Gmail","speech":"Speech files"}
@@ -1726,17 +1512,6 @@ func draw_features(r,rows,top,bottom):
 	if rows.size()>fit:
 		label(r.position.x+30,bottom+fs(12)-2,"Rows %d–%d of %d" % [first+1,mini(first+fit,rows.size()),rows.size()],fs(12),MUTED,mono)
 
-func open_history(resident_id):
-	reader_mode = "history"
-	history_resident = resident_id
-	history_index = 0
-
-	reader_body.show()
-	ui.queue_redraw()
-
-func memory_snapshot():
-	return {"records":memory_native}
-
 func draw_reader():
 	var interview = reader_mode in ["newres","setup"]
 	if interview and (reader_body.visible or (task_edit.visible and input_prior_orch!=null)) and menu.state=="":
@@ -1752,15 +1527,10 @@ func draw_reader():
 	var screen = screens.get(reader_mode)
 	var copy
 	match reader_mode:
-		"skills": copy = skill_reader_copy()
-		"history": copy = history_reader_copy()
-		"connectors": copy = connector_reader_copy()
-		"catalog": copy = catalog_reader_copy()
-		"inbox": copy = inbox_reader_copy()
 		"quests": copy = quest_reader_copy()
 		"jobs": copy = job_reader_copy()
 		"features": copy = feature_reader_copy()
-		_: copy = screen.copy() if screen else memory_reader_copy()
+		_: copy = screen.copy()
 	label(r.position.x+28,r.position.y+43,copy.title,31,INK,serif,wd-260)
 	if explorer.mode!=explorer.View.ATLAS:
 		chip(Rect2(r.end.x-210,r.position.y+16,105,34),"Minimize","minimize_reader")
@@ -1787,98 +1557,6 @@ func draw_reader():
 	if reader_body.text!=copy.body:
 		reader_body.text = copy.body
 		if copy.body!="": reader_body.scroll_to_line(0)
-
-func memory_reader_copy():
-	var records = memory_snapshot().records
-	var body = "No saved memories."
-	var subtitle = "Shared resident memory"
-	if not records.is_empty():
-		memory_index = clampi(memory_index,0,records.size()-1)
-		body = str(records[memory_index].body)
-		subtitle += "  ·  %d of %d" % [memory_index+1,records.size()]
-	return {"title":starnet.name_of(memory_resident)+" · Memory","subtitle":subtitle,"body":body,
-		"hint":"↑ / ↓   Browse     R   Refresh     M / Esc   Close"}
-
-func skill_reader_copy():
-	var skills = starnet.packaged_skills()
-	var hint = "↑ / ↓   Browse skills      K / Esc   Close"
-	if skills.is_empty():
-		return {"title":"Skills","subtitle":"","body":"No bundled skills were found.","hint":hint}
-	var skill = skills[skill_index]
-	var enabled = starnet.skill_preference(skill)
-	var source = starnet.skill_preference_source()
-	var subtitle = "%s  ·  %d of %d  ·  %s" % [skill.category,skill_index+1,skills.size(),source]
-	var needs = ", ".join(PackedStringArray(skill.get("requires",[])))
-	var body = skill.description+"\n\n"+("Enabled" if enabled else "Disabled")
-	if needs!="": body += "\nRequired station gear: "+needs
-	if not starnet.NativeTools.skill_fits(skill,true): body += "\nThis skill requires gear unavailable to Alderwick's native runner."
-	elif not starnet.connected(): body += "\nConnect Alderwick Core to change this setting."
-	if starnet.skill_edit_note!="": body += "\n\n"+starnet.skill_edit_note
-	if starnet.can_toggle_skill(skill):
-		hint += "      Enter   " + ("Disable" if enabled else "Enable")
-	return {"title":skill.name,"subtitle":subtitle,"body":body,"hint":hint}
-
-## Stars (1 to 5, or 0 to clear) for the run shown in history, kept with its saved record.
-func rate_run(stars):
-	var rows = starnet.run_history(history_resident).get("runs",[])
-	if rows.is_empty(): return
-	var row = rows[clampi(history_index,0,rows.size()-1)]
-	if stars==0: row.erase("rating")
-	else: row.rating = float(stars)
-	starnet.budget.save_ledger()
-
-func history_reader_copy():
-	var snapshot = starnet.run_history(history_resident)
-	var rows = snapshot.get("runs",[])
-	var subtitle = "Recent runs"
-	var notice = str(snapshot.get("message",""))
-	var body = notice if notice!="" else "No recent runs."
-	if not rows.is_empty():
-		history_index = clampi(history_index,0,rows.size()-1)
-		var row = rows[history_index]
-		var engine = row.get("engine","native")
-		var reason = str(row.get("end",""))
-		var outcome = {"done":"Completed","end":"Completed","error":"Failed","cancelled":"Cancelled",
-			"max_turns":"Turn limit","budget":"Budget stop"}.get(reason,reason.capitalize())
-		subtitle += "  ·  %s  ·  %d of %d  ·  %s" % ["Native" if engine=="native" else "Node relay",history_index+1,rows.size(),outcome]
-		var task = str(row.get("title","")).strip_edges()
-		body = task if task!="" else "Task title unavailable."
-		var at = str(row.get("at","")).replace("T"," ")
-		var model = str(row.get("model","")).strip_edges()
-		body += "\n\n%s%s" % [at,("  ·  "+model) if at!="" and model!="" else model]
-		var tokens = int(row.get("in",0))+int(row.get("out",0))
-		var cost = "$%.4f" % float(row.get("usd",0))
-		if row.get("unmetered",false): cost = "unmetered"
-		elif row.get("unpriced",false): cost = "price unavailable"
-		elif row.get("usageMissing",false): cost = "at least "+cost
-		elif row.get("source")=="estimate": cost = "estimated "+cost
-		body += "\n%d tokens  ·  %s" % [tokens,cost]
-		body += "\nRating: "+("★".repeat(int(row.rating))+"☆".repeat(5-int(row.rating)) if row.get("rating") is float else "not rated. Press 1 to 5 to rate this work.")
-		body += history_outputs_copy(row)
-		var reply = str(row.get("preview","")).strip_edges()
-		if reply!="": body += "\n\n"+reply
-		if notice!="": body = notice+"\n\n"+body
-	return {"title":starnet.name_of(history_resident)+" · Run history","subtitle":subtitle,"body":body,
-		"hint":"↑ / ↓   Browse runs      1-5   Rate (0 clears)      J / Esc   Close"}
-
-func history_outputs_copy(row):
-	var sections = PackedStringArray()
-	var note = row.get("deliverable")
-	if note is Dictionary:
-		var title = str(note.get("title","")).strip_edges()
-		var summary = str(note.get("summary","")).strip_edges()
-		if title!="":
-			sections.append("Deliverable note\n"+title+("\n"+summary if summary!="" else ""))
-	var artifacts = row.get("artifacts",[])
-	if artifacts is Array:
-		var outputs = PackedStringArray()
-		for artifact in artifacts:
-			if not artifact is Dictionary: continue
-			var location = str(artifact.get("path",artifact.get("target",""))).strip_edges()
-			if location!="":
-				outputs.append("• "+location)
-		if not outputs.is_empty(): sections.append("Recorded outputs\n"+"\n".join(outputs))
-	return "\n\n"+"\n\n".join(sections) if not sections.is_empty() else ""
 
 func time_text(t):
 	return TownContext.clock(t)
@@ -2198,19 +1876,6 @@ func _input(e):
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
-			if reader_mode=="catalog" and e.keycode in [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]:
-				if e.keycode in [KEY_UP,KEY_DOWN]:
-					connector_notice = ""
-					catalog_index = maxi(0,catalog_index+(-1 if e.keycode==KEY_UP else 1))
-				else: catalog_add()
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
-			if reader_mode=="history" and e.keycode in [KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]:
-				rate_run(e.keycode-KEY_0)
-				ui.queue_redraw()
-				get_viewport().set_input_as_handled()
-				return
 			if reader_mode=="newres" and e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_S,KEY_B,KEY_A,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9]:
 				newres_key(e.keycode)
 				ui.queue_redraw()
@@ -2221,10 +1886,6 @@ func _input(e):
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
 				return
-			if reader_mode=="connectors" and e.keycode==KEY_C:
-				open_catalog()
-				get_viewport().set_input_as_handled()
-				return
 			if reader_mode in ["quests","jobs"] and log_key(e.keycode):
 				ui.queue_redraw()
 				get_viewport().set_input_as_handled()
@@ -2233,72 +1894,6 @@ func _input(e):
 				KEY_M,KEY_K,KEY_J,KEY_L,KEY_ESCAPE:
 					reader_body.hide()
 					reader_body.clear()
-				KEY_R:
-					if reader_mode=="memory": memory_native = starnet.request_memory(memory_resident)
-					if reader_mode=="inbox":
-						inbox_note = ""
-						starnet.inbox.begin(starnet.connectors)
-				KEY_I:
-					if reader_mode=="connectors": import_connector()
-				KEY_X:
-					if reader_mode=="inbox" and displayed_inbox.has("draft"):
-						var mark = "draft-%d" % int(displayed_inbox.draft)
-						if removing!=mark:
-							removing = mark
-							inbox_note = "Press X again to discard this draft."
-						elif starnet.drafts.find(displayed_inbox.draft).get("status") in ["writing","sending"]:
-							inbox_note = "Wait for this draft to finish first."
-						else:
-							removing = null
-							inbox_note = "Draft discarded." if starnet.drafts.discard(displayed_inbox.draft) else "Could not discard the draft."
-					if reader_mode=="connectors":
-						var rows = starnet.connectors.summaries()
-						if not rows.is_empty():
-							var selected_row = rows[clampi(connector_index,0,rows.size()-1)]
-							if removing!=selected_row.id:
-								removing = selected_row.id
-								connector_notice = "Press X again to remove "+selected_row.name+" and its saved messages."
-							else:
-								removing = null
-								connector_notice = starnet.remove_connector(selected_row.id)
-								if connector_notice=="": connector_notice = "Connector removed."
-				KEY_P:
-					if reader_mode=="connectors":
-						var rows = starnet.connectors.summaries()
-						if not rows.is_empty():
-							var selected_row = rows[clampi(connector_index,0,rows.size()-1)]
-							connector_notice = starnet.connectors.set_enabled(selected_row.id,not selected_row.enabled)
-							if connector_notice=="": connector_notice = "Connector disabled." if selected_row.enabled else "Connector enabled."
-				KEY_UP,KEY_DOWN:
-					removing = null
-					var direction = -1 if e.keycode==KEY_UP else 1
-					match reader_mode:
-						"skills":
-							skill_index = clampi(skill_index+direction,0,maxi(0,starnet.packaged_skills().size()-1))
-						"history":
-							var count = starnet.run_history(history_resident).get("runs",[]).size()
-							history_index = clampi(history_index+direction,0,maxi(0,count-1))
-						"connectors":
-							connector_index = clampi(connector_index+direction,0,maxi(0,starnet.connectors.items.size()-1))
-						"inbox":
-							inbox_note = ""
-							displayed_inbox = {}
-							starnet.draft_note = ""
-							inbox_index = clampi(inbox_index+direction,0,maxi(0,inbox_entries().size()-1))
-						_:
-
-							var count = memory_snapshot().get("records",[]).size()
-							memory_index = clampi(memory_index+direction,0,maxi(0,count-1))
-				KEY_ENTER,KEY_KP_ENTER:
-					if reader_mode=="skills" and not starnet.packaged_skills().is_empty():
-						starnet.toggle_skill(starnet.packaged_skills()[skill_index])
-					if reader_mode=="inbox" and displayed_inbox.has("draft"):
-						inbox_note = starnet.send_draft(displayed_inbox.draft)
-						if inbox_note=="": inbox_note = "Sending…"
-						starnet.draft_note = ""
-					elif reader_mode=="inbox" and not displayed_inbox.is_empty():
-						inbox_note = starnet.summarize_inbox(displayed_inbox.row,displayed_inbox.resident)
-						if inbox_note=="": inbox_note = "Summary task started."
 			get_viewport().set_input_as_handled()
 		return
 	if orch_open:
@@ -2329,19 +1924,19 @@ func _input(e):
 				KEY_Q: open_log("quests")
 				KEY_F6: open_helper_panel(-1)
 				KEY_H: open_log("jobs")
-				KEY_L: open_connectors()
+				KEY_L: screens.connectors.open()
 				KEY_F: open_features()
-				KEY_I: open_inbox()
+				KEY_I: screens.inbox.open()
 				KEY_G: task_note = starnet.cycle_engine(-1)
 				KEY_A: task_note = starnet.toggle_read_aloud()
 				KEY_D: screens.widgets.open()
 				KEY_U: screens.report.open()
 				KEY_S: screens.brain.open()
 				KEY_B: task_note = starnet.toggle_webhooks()
-				KEY_M: open_memory(-1)
+				KEY_M: screens.memory.open_for(-1)
 				KEY_V: open_model_editor(-1)
-				KEY_K: open_skills()
-				KEY_J: open_history(-1)
+				KEY_K: screens.skills.open()
+				KEY_J: screens.history.open_for(-1)
 				KEY_Y:
 					if rec and rec.get("consent")!=null:
 						if rec.consent.tool=="brief.ask":
@@ -2418,9 +2013,9 @@ func _input(e):
 					task_note = "Cancel sent to Core."
 				KEY_F6: open_helper_panel(explorer.viewing)
 				KEY_G: task_note = starnet.cycle_engine(explorer.viewing)
-				KEY_M: open_memory(explorer.viewing)
+				KEY_M: screens.memory.open_for(explorer.viewing)
 				KEY_V: open_model_editor(explorer.viewing)
-				KEY_J: open_history(explorer.viewing)
+				KEY_J: screens.history.open_for(explorer.viewing)
 				KEY_E,KEY_ESCAPE: explorer.viewing = -1
 				KEY_LEFT,KEY_A: explorer.viewing = posmod(explorer.viewing-1,w.agents.size())
 				KEY_RIGHT,KEY_D: explorer.viewing = posmod(explorer.viewing+1,w.agents.size())

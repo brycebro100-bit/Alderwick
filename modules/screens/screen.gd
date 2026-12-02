@@ -29,8 +29,8 @@ func open(text=""):
 	town.show_screen(self)
 	return ""
 
-func ask(placeholder,text,tag=""):
-	town.ask_text(self,placeholder,text,tag)
+func ask(placeholder,text,tag="",secret=false):
+	town.ask_text(self,placeholder,text,tag,secret)
 
 func with_note(body):
 	return body if note=="" else note+"\n\n"+body
