@@ -83,7 +83,11 @@ var reader_since = 0
 var autosave = 0.0
 var workspace_lease: TCPServer
 const BACKGROUND_MARK = "user://core-native/background-check"
+<<<<<<< HEAD
 const SCREENS = {"trophies":preload("res://modules/screens/trophies.gd"),"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
+=======
+const SCREENS = {"outputs":preload("res://modules/screens/outputs.gd"),"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
+>>>>>>> team/outputs
 	"brain":preload("res://modules/screens/brain.gd"),"widgets":preload("res://modules/screens/widgets.gd"),
 	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd"),
 	"memory":preload("res://modules/screens/memory.gd"),"skills":preload("res://modules/screens/skills.gd"),

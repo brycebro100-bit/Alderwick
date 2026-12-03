@@ -3,7 +3,7 @@ extends RefCounted
 const GROUPS = {
 	"Explore": [["Town map","map"],["Town chat","chat"],["Change camera","camera"],["Return home","home"],["Field post","post"],["Help","help"]],
 	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Chat","chat"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
-	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
+	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
 	"Connect": [["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
 	"Settings": [],
 	"System": [["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
@@ -125,7 +125,7 @@ func open_action(t,id):
 			if id=="workflow": t.open_workflow_picker()
 		"memory","history": t.screens[id].open_for(resident)
 		"dashboard": t.screens.widgets.open()
-		"skills","brain","report","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
+		"skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
 		"connections": t.screens.connectors.open()
 		"setup": t.open_setup()
 		"save":

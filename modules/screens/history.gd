@@ -3,16 +3,20 @@ extends "res://modules/screens/screen.gd"
 
 var resident = -1
 var index = 0
+var selected_run = null
 
 func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]
 
 func open_for(resident_id):
 	resident = resident_id
+	selected_run = null
 	index = 0
 	return open()
 
 func runs():
-	return starnet.run_history(resident).get("runs",[])
+	var rows = starnet.run_history(resident).get("runs",[])
+	if selected_run!=null and rows.find_custom(func(row): return is_same(row,selected_run))<0: rows.append(selected_run)
+	return rows
 
 ## Stars (1 to 5, or 0 to clear) for the run shown, kept with its saved record.
 func rate(stars):
@@ -32,7 +36,7 @@ func key(code):
 
 func copy():
 	var snapshot = starnet.run_history(resident)
-	var rows = snapshot.get("runs",[])
+	var rows = runs()
 	var notice = str(snapshot.get("message",""))
 	var body = notice if notice!="" else "No recent runs."
 	if not rows.is_empty():
