@@ -360,5 +360,38 @@
         0.28
       ]
     }
+  },
+  "context": {
+    "anthropic": {
+      "claude": 200000
+    },
+    "gemini": {
+      "gemini": 1048576
+    },
+    "openai": {
+      "gpt-5": 400000,
+      "gpt-4.1": 1047576,
+      "gpt-4o": 128000,
+      "gpt-4-turbo": 128000,
+      "gpt-4": 8192,
+      "gpt-3.5": 16385,
+      "o1": 200000,
+      "o3": 200000,
+      "o4": 200000
+    },
+    "xai": {
+      "grok": 131072,
+      "grok-4": 256000
+    },
+    "mistral": {
+      "mistral": 128000,
+      "codestral": 256000,
+      "devstral": 128000,
+      "magistral": 128000,
+      "ministral": 128000
+    },
+    "deepseek": {
+      "deepseek": 128000
+    }
   }
 }

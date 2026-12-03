@@ -1,5 +1,6 @@
 extends RefCounted
-## Alderwick's shared task budget, with price estimates from model IDs or a live OpenRouter quote.
+## Alderwick's shared task budget, with price estimates from model IDs or a live OpenRouter quote,
+## and each model's context size (how many tokens one request can hold) from the same sources.
 ## Caps (0 = no cap): per run, per resident per day, whole town per day. The ledger resets each calendar day.
 const Web = preload("res://native_web.gd")
 const LEDGER = "user://core-native/ledger.json"
@@ -12,17 +13,22 @@ const OPENROUTER_PREFIX = {"anthropic":"anthropic","openai":"openai","google":"g
 	"deepseek":"deepseek","meta-llama":"together","qwen":"together","moonshotai":"together","z-ai":"together"}
 
 var table = {}             # family -> model IDs and reference rates
+var context_table = {}     # family -> model ID prefixes and their context sizes in tokens
 var live = {}              # openrouter model id -> {in, out} per million tokens
 var live_job = null
 var live_at = 0            # unix time the live list was fetched; 0 = never
 var live_norm = {}         # the same prices under ids with dots turned to dashes
+var context = {}           # openrouter model id -> context size in tokens
+var context_norm = {}      # the same sizes under ids with dots turned to dashes
 var caps = {"run":0.50,"resident_day":2.0,"town_day":10.0}
 var ledger = {"day":"","town":0.0,"residents":{},"runs":[]}
 
 func _init():
 	var f = FileAccess.open("res://native_prices.json",FileAccess.READ)
 	var j = JSON.parse_string(f.get_as_text()) if f else {}
-	if j is Dictionary: table = j.get("families",{})
+	if j is Dictionary:
+		table = j.get("families",{})
+		context_table = j.get("context",{})
 	var cfg = ConfigFile.new()
 	if cfg.load(SETTINGS)==OK:
 		for k in caps: caps[k] = float(cfg.get_value("caps",k,caps[k]))
@@ -64,16 +70,35 @@ func price(provider,model,base_url=""):
 	var hit = live_match(fi)
 	if not hit.is_empty(): return {"in":hit.in,"out":hit.out,"source":"live"}
 	var rates = table.get(fi[0],{})
-	var model_id = str(fi[1]).to_lower()
-	var match_id = ""
-	for prefix in rates:
-		if prefix.length()<=match_id.length(): continue
-		if model_id==prefix or (model_id.begins_with(prefix) and model_id.substr(prefix.length(),1) in ["-",".",":"]):
-			match_id = prefix
+	var match_id = longest_prefix(rates,fi[1])
 	if match_id!="":
 		var rate = rates[match_id]
 		return {"in":float(rate[0]),"out":float(rate[1]),"source":"catalog"}
 	return {"in":UNKNOWN.in,"out":UNKNOWN.out,"source":"estimate"}
+
+## The longest key of rows that names this model or a family it belongs to ("gpt-4o" for "gpt-4o-mini"), or "".
+static func longest_prefix(rows,model):
+	var model_id = str(model).to_lower()
+	var match_id = ""
+	for prefix in rows:
+		if prefix.length()<=match_id.length(): continue
+		if model_id==prefix or (model_id.begins_with(prefix) and model_id.substr(prefix.length(),1) in ["-",".",":"]):
+			match_id = prefix
+	return match_id
+
+## How many tokens one request to this model can hold: OpenRouter's list first, then the built-in sizes of known
+## families. 0 when unknown (Ollama and unrecognised models, whose size depends on how they were set up).
+func context_limit(provider,model):
+	if provider=="ollama" or model=="": return 0
+	if provider=="openrouter" and context.has(model): return context[model]
+	var fi = family_for(provider,model)
+	if fi[0]=="": return 0
+	var name = str(fi[1]).to_lower().replace(".","-")
+	for org in OPENROUTER_PREFIX:
+		if OPENROUTER_PREFIX[org]==fi[0] and context_norm.has(org+"/"+name): return context_norm[org+"/"+name]
+	var sizes = context_table.get(fi[0],{})
+	var match_id = longest_prefix(sizes,fi[1])
+	return int(sizes[match_id]) if match_id!="" else 0
 
 static func cost(p,tokens_in,tokens_out):
 	return (tokens_in*p.in+tokens_out*p.out)/1000000.0
@@ -89,6 +114,8 @@ func live_match(fi):
 func index_live():
 	live_norm = {}
 	for id in live: live_norm[str(id).to_lower().replace(".","-")] = live[id]
+	context_norm = {}
+	for id in context: context_norm[str(id).to_lower().replace(".","-")] = context[id]
 
 func load_live():
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(LIVE_FILE)) if FileAccess.file_exists(LIVE_FILE) else null
@@ -97,12 +124,17 @@ func load_live():
 	for id in saved.prices:
 		var row = saved.prices[id]
 		if row is Dictionary and row.get("in") is float and row.get("out") is float and row.in>=0 and row.out>=0: live[str(id)] = {"in":row.in,"out":row.out}
+	var sizes = saved.get("context")   # missing from lists saved before context sizes were kept
+	if not sizes is Dictionary: sizes = {}
+	for id in sizes:
+		if sizes[id] is float and sizes[id]>0: context[str(id)] = int(sizes[id])
 	live_at = saved.at
 	index_live()
 
-# OpenRouter publishes per-token prices for every model (public, no key). Fetched once when OpenRouter is used.
+# OpenRouter publishes per-token prices and context sizes for every model (public, no key). Fetched once when
+# OpenRouter is used, and again when a list saved by an older Alderwick has no context sizes.
 func want_live(force=false):
-	if (force or live.is_empty()) and live_job==null: live_job = Web.FetchTool.new("https://openrouter.ai/api/v1/models")
+	if (force or live.is_empty() or context.is_empty()) and live_job==null: live_job = Web.FetchTool.new("https://openrouter.ai/api/v1/models")
 
 func step():
 	if live_job==null: return
@@ -115,13 +147,15 @@ func step():
 			var pr = m.get("pricing",{})
 			if typeof(pr)==TYPE_DICTIONARY and pr.has("prompt"):
 				live[str(m.get("id",""))] = {"in":float(pr.prompt)*1000000.0,"out":float(pr.get("completion","0"))*1000000.0}
+			var size = m.get("context_length")
+			if (size is float or size is int) and size>0: context[str(m.get("id",""))] = int(size)
 	live_job = null
 	if not live.is_empty():
 		live_at = Time.get_unix_time_from_system()
 		index_live()
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://core-native"))
 		var out = FileAccess.open(LIVE_FILE,FileAccess.WRITE)
-		if out: out.store_string(JSON.stringify({"at":live_at,"prices":live}))
+		if out: out.store_string(JSON.stringify({"at":live_at,"prices":live,"context":context}))
 
 # ---------- ledger ----------
 func load_ledger():

@@ -31,6 +31,7 @@ var line_jobs = LineJobs.new()
 var drafts = ChannelDrafts.new()
 var replies = preload("res://reply_drafts.gd").new(self)   # reply drafts for watched channels
 const TownContext = preload("res://town_context.gd")
+const ContextGauge = preload("res://context_gauge.gd")
 var budget = NativeBudget.new()
 var schedule = NativeSchedule.new()
 
@@ -324,6 +325,13 @@ func request_memory(resident_id):
 func conversation(resident_id):
 	if resident_id<0: return chat
 	return OrchestratorChat.new("user://",resident_id,name_of(resident_id))
+
+## How full the model's context window is for this conversation (context_gauge.gd snapshot), counting a chat reply
+## still being written.
+func context_gauge(resident_id):
+	var rec = runs.get(resident_id,{})
+	var live = rec.get("ctx",{}) if rec.get("chat_turn",false) and run_active(resident_id) else {}
+	return ContextGauge.snapshot(ContextGauge.reading(conversation(resident_id).rows(),live),budget.context_limit(ai.provider,model_for(resident_id)))
 
 func talk(message,resident_id=-1):
 	var thread = conversation(resident_id)
@@ -915,7 +923,7 @@ func on_stream_end(s,ok,why):
 	if rec.get("chat_turn",false):
 		var spoken = s.runner.messages.filter(func(message): return message.role=="assistant")
 		var reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
-		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",reply if rec.status=="done" and reply.strip_edges()!="" else "That did not finish: %s" % (rec.error if rec.error!="" else rec.status))
+		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",reply if rec.status=="done" and reply.strip_edges()!="" else "That did not finish: %s" % (rec.error if rec.error!="" else rec.status),s.runner.context)
 	if rec.has("helper_id"):
 		helpers.complete(rec.helper_id, rec)
 		return
@@ -965,6 +973,7 @@ class NativeStream:
 	func step():
 		runner.step()
 		rec.usd = runner.spent_usd
+		rec.ctx = runner.context
 		if runner.status=="running": return
 		rec.tools = runner.tool_count
 		rec.stopReason = runner.stop_reason
