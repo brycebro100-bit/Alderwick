@@ -524,13 +524,14 @@ func screen_overlay():
 			draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
 		return
 	hits.clear()
-	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.82))
+	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.97))
 	var wd = minf(size.x-90,(size.y-150)*16.0/9.0)
 	var r = Rect2((size.x-wd)/2,(size.y-wd*9.0/16.0)/2-8,wd,wd*9.0/16.0)
 	panel(r.grow(14),"15232d",16,"3d6170")
 	ui.draw_rect(r.grow(2),Color("05090c"))
 	preload("res://screen.gd").paint(ui,r,w,w.agents[id])
-	label(r.position.x,r.position.y-26,"DESK %02d  /  %d     ·     %s" % [id+1,w.agents.size(),w.NAMES[id].to_upper()],fs(14),"bfe9f5",mono)
+	panel(Rect2(r.position.x-4,r.position.y-48,r.size.x+8,37),"10242d",6,"39535a")
+	label(r.position.x+8,r.position.y-26,"DESK %02d  /  %d     ·     %s" % [id+1,w.agents.size(),w.NAMES[id].to_upper()],fs(14),"bfe9f5",mono)
 	var ask = starnet.runs.get(id)
 	var engine = ask.get("engine","core") if starnet.run_active(id) else starnet.engine_for(id)
 	var model = str(starnet.model_for(id)).left(32)
@@ -885,7 +886,7 @@ func orch_overlay():
 	if input_prior_orch!=null and task_edit.visible: return
 	if not orch_open or reader_body.visible or (menu and menu.state!=""):
 		return
-	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.84))
+	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.97))
 	hits.clear()
 	var bar = []
 	var section = ""
@@ -930,6 +931,11 @@ func orch_overlay():
 	var main_w = wd-60-(board_w+16 if board_w>0 else 0.0)
 	var talk_lines = conversation_lines(rec,main_w)
 	if board_w>0: draw_crew_board(Rect2(r.end.x-board_w-24,y-14,board_w,bottom-(y-14)-(card.height+16 if card else 0.0)))
+	if rec==null and talk_lines.is_empty() and not task_edit.visible:
+		label(r.position.x+30,y+22,"READY WHEN YOU ARE",fs(12),"d9c27a",mono)
+		label(r.position.x+30,y+58,"Give the crew a goal or ask a question.",fs(18),"eaf9ff",sans,main_w)
+		label(r.position.x+30,y+84,"The Orchestrator can coordinate the next steps for you.",fs(14),"bfe9f5",sans,main_w)
+		chip(Rect2(r.position.x+30,y+106,230,38),"Message the Orchestrator","key:%d" % KEY_ENTER,true)
 	if rec or not talk_lines.is_empty():
 		var lines = talk_lines
 		if talk_lines.is_empty():
@@ -1135,7 +1141,7 @@ func draw_reader():
 	var screen = screens.get(reader_mode)
 	if not screen: return
 	hits.clear()
-	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.86))
+	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.97))
 	var wd = minf(1000,size.x-80)
 	var r = Rect2((size.x-wd)/2,24,wd,size.y-48)
 	panel(r,"10242df9",14,"45626a")
