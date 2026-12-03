@@ -183,7 +183,7 @@ func request_fresh():
 func fresh_requested():
 	return FileAccess.file_exists(path(FRESH))
 
-## What a fresh start removes. Keys, connectors, spending history and the residents' work files stay.
+## What a fresh start removes. Keys, connectors, spending history, work files and their checkpoints stay.
 static func doomed(root,backup):
 	var out = backup.present(root).filter(func(name): return name not in ["settings.cfg","core-native/outputs.json"])
 	for name in [JOBS,"setup.cfg","last_seen.txt","resident_classes.json","resident_names.json","resident_dossiers.json","core-native/brain.db","core-native/brain_proposals.json","core-native/brain.cfg"]:
