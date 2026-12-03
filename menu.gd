@@ -224,7 +224,9 @@ func activate(id):
 				"desk": town.change_view(town.explorer.View.ATLAS)
 		"play","resume":
 			close()
-			if id=="play": town.maybe_open_setup()
+			if id=="play":
+				town.maybe_open_setup()
+				if not town.reader_body.visible: town.screens.home.open()
 		"settings":
 			back_to = state
 			state = "settings"

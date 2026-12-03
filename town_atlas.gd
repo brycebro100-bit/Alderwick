@@ -6,7 +6,7 @@ static func draw(t):
 	t.line(Vector2(0,t.header),Vector2(t.size.x,t.header),"2d5a68")
 	t.panel(Rect2(22,17,42,42),"12303b",11,"5ef2ff")
 	t.emblem(Vector2(43,39),18,"5ef2ff")
-	t.label(77,45,"Alderwick",34,"eaf9ff",t.serif)
+	t.chip(Rect2(74,20,156,35),"Home  [F2]","work_home")
 	t.line(Vector2(242,23),Vector2(242,53),"24434f")
 	t.chip(Rect2(259,21,150,33),"Return to town  [M]","return")
 	t.chip(Rect2(420,21,86,33),"Chat","chat")

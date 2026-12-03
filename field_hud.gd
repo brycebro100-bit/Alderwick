@@ -207,7 +207,8 @@ static func draw(t):
 	t.panel(Rect2(23,22,257,77),dark,7)
 	t.emblem(Vector2(53,56),18,gold)
 	t.line(Vector2(80,35),Vector2(80,85),"2d5a68")
-	t.label(94,47,"ALDERWICK",12,gold,t.mono)
+	t.label(94,47,"ALDERWICK  /  HOME",12,gold,t.mono)
+	t.tag(Rect2(23,22,257,77),"work_home")
 	t.label(93,78,t.explorer.district(),24,ivory,t.serif)
 	# A heading strip displays the compass bearing of the camera.
 	t.panel(Rect2(cx-112,23,224,39),"0c1a22e6",5,"2d5a68")

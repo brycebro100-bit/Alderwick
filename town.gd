@@ -84,7 +84,7 @@ var reader_since = 0
 var autosave = 0.0
 var workspace_lease: TCPServer
 const BACKGROUND_MARK = "user://core-native/background-check"
-const SCREENS = {"outputs":preload("res://modules/screens/outputs.gd"),"trophies":preload("res://modules/screens/trophies.gd"),"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
+const SCREENS = {"home":preload("res://modules/screens/home.gd"),"outputs":preload("res://modules/screens/outputs.gd"),"trophies":preload("res://modules/screens/trophies.gd"),"report":preload("res://modules/screens/report.gd"),"layouts":preload("res://modules/screens/layouts.gd"),
 	"brain":preload("res://modules/screens/brain.gd"),"widgets":preload("res://modules/screens/widgets.gd"),
 	"media":preload("res://modules/screens/media.gd"),"phone":preload("res://modules/screens/phone.gd"),
 	"memory":preload("res://modules/screens/memory.gd"),"skills":preload("res://modules/screens/skills.gd"),
@@ -1187,6 +1187,9 @@ func activate(id):
 	if audio: audio.ui("click")
 	var index = int(id.get_slice(":",1))
 	match id.get_slice(":",0):
+		"work_home":
+			screens.home.open()
+			return
 		"chat":
 			town_chat.open(selected if selected_type=="agent" and selected>=0 else -1)
 			return
@@ -1492,6 +1495,9 @@ func desk_input(e):
 
 ## The town itself: walking, or the map with its lists. True when it took the event.
 func map_input(e):
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
+		screens.home.open()
+		return true
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_M:
 		change_view(ground_mode if explorer.mode==explorer.View.ATLAS else explorer.View.ATLAS)
 		return true
@@ -1692,6 +1698,7 @@ func field_input(e):
 				"chat": town_chat.open(walking_menu.contact(self))
 				"quests": screens.quests.open()
 				"needs": screens.needs.open()
+				"work_home": screens.home.open()
 				"console":
 					orch_open = true
 					explorer.release_mouse()

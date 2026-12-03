@@ -14,6 +14,8 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 
 ## Features
 
+- Home screen with quick actions for starting work, checking live tasks, answering requests, and reviewing results.
+- Live Home totals for daily spending, waiting requests, and saved outputs. Open Home with **F2**, the town menu, or the map's Home button.
 - Resident tasks, run history, ratings, and work files.
 - A town interface with recruiting, resident growth, and a quest log.
 - Optional model providers, connectors, and resident tools.
@@ -56,3 +58,7 @@ The game keeps its settings and town data in Godot's user data directory. Provid
 ### Build
 
 Use the team's Godot export and packaging workflow for releases. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
+
+### Home screen check
+
+Run `tests/home_screen_test.gd` with Godot's `--headless --path . --script` options and `APPDATA` pointing to an isolated folder named `home-test-data`. The check uses fixture data and makes no model requests. It covers navigation, output filters, live counts, and card layout at three window sizes.

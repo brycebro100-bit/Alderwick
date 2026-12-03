@@ -1,7 +1,7 @@
 extends RefCounted
 
 const GROUPS = {
-	"Explore": [["Town map","map"],["Town chat","chat"],["Change camera","camera"],["Return home","home"],["Field post","post"],["Help","help"]],
+	"Explore": [["Home","work_home"],["Town map","map"],["Town chat","chat"],["Change camera","camera"],["Return home","home"],["Field post","post"],["Help","help"]],
 	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Chat","chat"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
 	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
 	"Connect": [["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
@@ -124,6 +124,7 @@ func open_action(t,id):
 			if id=="helpers": t.open_helper_panel(-1)
 			if id=="workflow": t.open_workflow_picker()
 		"memory","history": t.screens[id].open_for(resident)
+		"work_home": t.screens.home.open()
 		"dashboard": t.screens.widgets.open()
 		"skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
 		"connections": t.screens.connectors.open()
