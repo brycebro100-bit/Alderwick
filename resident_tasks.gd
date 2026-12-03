@@ -966,7 +966,7 @@ class NativeStream:
 		var outputs = runner.tools.recorded_outputs()
 		bridge.budget.record_run(runner.payer,str(runner.cfg.model),runner.tokens_in,runner.tokens_out,runner.spent_usd,runner.price.source,
 			runner.stop_reason if runner.stop_reason!="" else runner.status,rec.prompt,rec.text,rec.engine,outputs,
-			runner.tools.deliverable if not outputs.is_empty() else {})
+			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error))
 		if runner.status=="done":
 			rec.status = "done"
 			var est = {"local":"free (local)","live":"live price","catalog":"list price","estimate":"rough estimate"}.get(runner.price.source,"")

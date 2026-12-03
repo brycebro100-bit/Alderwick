@@ -213,6 +213,8 @@ func end(controller,state,why=""):
 		controller.w.log_event("%s finished, but a branch failed." % name)
 	status = state
 	error = why
+	# When and how it ended, for the "while you were away" briefing.
+	job.merge({"ended":Time.get_unix_time_from_system()*1000.0,"scheduled":schedule_id>=0},true)
 	remember(controller)
 	if state=="held": controller.w.log_event("%s is held for you. Open the Orchestrator and press H." % name)
 	if send_to!="" and carry!="" and state=="done": controller.hand_on(self)

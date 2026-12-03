@@ -90,7 +90,7 @@ const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":p
 	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
 	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
 	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
-	"features":preload("res://modules/screens/features.gd")}
+	"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -161,6 +161,7 @@ func _ready():
 		away_since = TownReport.last_seen()
 		var away = TownReport.away(starnet.budget.ledger.get("runs",[]),away_since,[])
 		if away!="": w.log_event("While you were away: "+away)
+		screens.briefing.greet.call_deferred()  # after _ready, which hides the reader
 	audio = preload("res://audio.gd").new()
 	audio.setup(self)
 	add_child(ui)
@@ -502,7 +503,7 @@ func click(id):
 			orch_schedule_id = entries[index].id
 	elif id.begins_with("pick:") or id.begins_with("toggle:"):
 		var row_id = id.substr(id.find(":")+1)
-		screens.features.choose(row_id,id.begins_with("toggle:"))
+		if screens.get(reader_mode,null) and screens[reader_mode].has_method("choose"): screens[reader_mode].choose(row_id,id.begins_with("toggle:"))
 	ui.queue_redraw()
 
 # Full-screen view of a resident's live PC (same renderer as the desk monitors).
