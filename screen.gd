@@ -56,7 +56,7 @@ static func clock(seconds):
 	var m = 540+int(seconds*1.7)
 	return "%02d:%02d" % [int(m/60.0)%24,m%60]
 
-static func paint(ci,r,w,a):
+static func paint(ci,r,w,a,content_bottom=INF):
 	fonts()
 	var s = r.size.x/640.0
 	var o = r.position
@@ -144,8 +144,10 @@ static func paint(ci,r,w,a):
 	ci.draw_string(mono,P.call(338,188),"AVG %d" % int(focus),HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(10),MUTED)
 	ci.draw_string(mono,P.call(420,188),"UPLINK ORCHESTRATOR",HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(10),Color(GREEN,0.8))
 	# Live console.
-	rbox(ci,R.call(14,208,612,124),Color("050c11"),int(8*s),EDGE)
-	ci.draw_string(mono,P.call(26,225),"%s@alderwick:~/desk%02d$ live" % [name.to_lower(),a.id+1],HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(10),Color(GREEN,0.85))
+	var console_bottom = minf(P.call(0,332).y,content_bottom)
+	if console_bottom>P.call(0,208).y:
+		rbox(ci,Rect2(P.call(14,208),Vector2(612*s,console_bottom-P.call(0,208).y)),Color("050c11"),int(8*s),EDGE)
+	if P.call(0,225).y<console_bottom: ci.draw_string(mono,P.call(26,225),"%s@alderwick:~/desk%02d$ live" % [name.to_lower(),a.id+1],HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(10),Color(GREEN,0.85))
 	var lines = hall.consoles.get(a.id,[])
 	if run:
 		lines = []
@@ -158,14 +160,15 @@ static func paint(ci,r,w,a):
 		lines.append(["$","%s  ·  $%.4f  ·  %d tool calls" % [run.status,run.usd,run.tools],AMBER])
 	var y = 244
 	for k in range(maxi(0,lines.size()-6),lines.size()):
+		if P.call(0,y+4).y>console_bottom: break
 		var line = lines[k]
 		ci.draw_string(mono,P.call(26,y),line[0],HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(11),AMBER)
 		ci.draw_string(mono,P.call(74,y),line[1],HORIZONTAL_ALIGNMENT_LEFT,540*s,fs.call(11),line[2])
 		y += 15
-	if fmod(t,1.0)<0.55: ci.draw_rect(R.call(74,y-11,7,12),GREEN)
+	if fmod(t,1.0)<0.55 and P.call(0,y+1).y<console_bottom: ci.draw_rect(R.call(74,y-11,7,12),GREEN)
 	# Footer ticker.
-	ci.draw_rect(R.call(0,340,640,20),Color("0c1d28"))
-	var ticker = "ORCHESTRATOR LINK SECURE   |   HALL OF ORCHESTRATION   |   %d RESIDENTS ONLINE   |   NODE %s-%02d   |   " % [w.agents.size(),w.ROLES[a.id%6].left(3).to_upper(),a.id+1]
-	# Scroll by rotating characters so the text never draws outside the screen rect.
-	var idx = int(t*7.0)%ticker.length()
-	ci.draw_string(mono,P.call(8,354),ticker.substr(idx)+ticker.left(idx),HORIZONTAL_ALIGNMENT_LEFT,624*s,fs.call(10),Color(CYAN,0.7))
+	if content_bottom>=r.end.y:
+		ci.draw_rect(R.call(0,340,640,20),Color("0c1d28"))
+		var ticker = "ORCHESTRATOR LINK SECURE   |   HALL OF ORCHESTRATION   |   %d RESIDENTS ONLINE   |   NODE %s-%02d   |   " % [w.agents.size(),w.ROLES[a.id%6].left(3).to_upper(),a.id+1]
+		var idx = int(t*7.0)%ticker.length()
+		ci.draw_string(mono,P.call(8,354),ticker.substr(idx)+ticker.left(idx),HORIZONTAL_ALIGNMENT_LEFT,624*s,fs.call(10),Color(CYAN,0.7))
