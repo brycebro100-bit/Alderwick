@@ -55,6 +55,91 @@ static func away(rows,since_ms,waiting):
 		if item[0]>0: lines.append("%d %s." % [item[0],item[1]])
 	return "\n".join(lines)
 
+const ENDINGS = {"max_turns":"it reached its turn limit before finishing","budget":"it reached its spending limit",
+	"no_progress":"it kept repeating itself, so it was stopped","cancelled":"it was stopped before it finished"}
+
+## Why a saved run did not finish, in plain words. "" when it finished.
+static func reason(row):
+	var code = str(row.get("end",""))
+	if code in ["end","done"]: return ""
+	var problem = str(row.get("problem","")).strip_edges()
+	if code=="cancelled" or problem=="cancelled": return ENDINGS.cancelled
+	if ENDINGS.has(code): return ENDINGS[code]
+	if problem!="": return "the AI service said: "+problem
+	return "the AI service returned an error" if code=="error" else "it did not finish"
+
+## The first readable line of a reply: no headings, rules or markdown marks, at most limit characters.
+static func excerpt(text,limit=140):
+	var marks = RegEx.create_from_string("^(?:[-*+>]\\s+|\\d+[.)]\\s+)+|[*_`]{1,3}")
+	var letters = RegEx.create_from_string("\\p{L}")
+	for raw in str(text).split("\n",false):
+		var line = raw.strip_edges()
+		if line.begins_with("#") or line.begins_with("```") or line.begins_with("|"): continue
+		line = marks.sub(line,"",true).strip_edges()
+		if letters.search(line)==null: continue
+		return line if line.length()<=limit else line.left(limit-1).strip_edges()+"…"
+	return ""
+
+static func or_else(text,fallback):
+	return text.strip_edges() if text.strip_edges()!="" else fallback
+
+## One briefing row. open is [screen id, what to show there].
+static func item(id,kind,title,detail,open):
+	return {"id":id,"kind":kind,"title":title,"detail":detail,"open":open}
+
+static func plural(count,word):
+	return "%d %s%s" % [count,word,"" if count==1 else "s"]
+
+## Everything that happened since since_ms, one item each, in the order the player needs it: what waits for them,
+## what failed, what finished, workflow runs, then spending. rows are ledger runs, jobs workflow job records,
+## drafts the visible reply drafts. Each item's open says where it lives: [screen id, what to show there].
+static func briefing(rows,jobs,drafts,since_ms):
+	if since_ms<=0: return []
+	var waiting = []
+	var failed = []
+	var finished = []
+	var workflows = []
+	for job in jobs:
+		if not job is Dictionary or float(job.get("ended",0))<since_ms: continue
+		var scheduled = job.get("scheduled",false)
+		var how = "Ran on its schedule" if scheduled else "Workflow"
+		var make = func(kind,detail): return item("job-%d" % int(job.id),kind,str(job.get("name","Workflow")),how+" · "+detail,["jobs",int(job.id)])
+		match str(job.get("status","")):
+			"held": waiting.append(make.call("Waiting","held for your review. Approve it, send it back or drop it."))
+			"done": workflows.append(make.call("Scheduled" if scheduled else "Workflow",or_else(excerpt(job.get("carry","")),"finished.")))
+			_: failed.append(make.call("Failed","did not finish: "+or_else(str(job.get("note","")),"it stopped early.")))
+	for draft in drafts:
+		if draft is Dictionary and draft.get("status")=="ready" and float(draft.get("at",0))>=since_ms:
+			waiting.append(item("draft-%d" % int(draft.id),"Waiting",or_else(str(draft.get("title","")),"Reply draft"),
+				"Reply draft by %s · ready for you to check and send." % str(draft.get("resident","a resident")),["inbox",int(draft.id)]))
+	var spent = 0.0
+	var count = 0
+	var by = {}
+	for i in rows.size():
+		var row = rows[i]
+		if not row is Dictionary or float(row.get("ts",0))<since_ms: continue
+		count += 1
+		spent += float(row.get("usd",0.0))
+		var who = or_else(str(row.get("resident","")),"Unknown")
+		by[who] = by.get(who,0.0)+float(row.get("usd",0.0))
+		var id = "run-%d-%d" % [int(row.get("ts",0)),i]
+		var task = or_else(str(row.get("title","")),"A task")
+		var why = reason(row)
+		if why!="":
+			failed.append(item(id,"Stopped" if why==ENDINGS.cancelled else "Failed",task,"%s · did not finish: %s." % [who,why],["history",row]))
+			continue
+		var deliverable = row.get("deliverable") if row.get("deliverable") is Dictionary else {}
+		var said = or_else(excerpt(deliverable.get("summary","")),or_else(excerpt(row.get("preview","")),"finished, with no reply text."))
+		finished.append(item(id,"Done",or_else(str(deliverable.get("title","")),task),who+" · "+said,["history",row]))
+	var items = waiting+failed+finished+workflows
+	if count>0:
+		var names = by.keys()
+		names.sort_custom(func(a,b): return by[a]>by[b])
+		var split = ", ".join(PackedStringArray(names.slice(0,3).map(func(name): return "%s $%.4f" % [name,by[name]])))
+		items.append(item("spending","Spent","$%.4f across %s" % [spent,plural(count,"run")],
+			split+(" and others" if names.size()>3 else "")+". Open the report for the full picture.",["report",null]))
+	return items
+
 static func last_seen(path=SEEN):
 	return FileAccess.get_file_as_string(path).to_float() if FileAccess.file_exists(path) else 0.0
 

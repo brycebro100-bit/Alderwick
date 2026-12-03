@@ -153,12 +153,14 @@ func charge(resident_name,usd):
 	ledger.residents[resident_name] = float(ledger.residents.get(resident_name,0.0))+usd
 	save_ledger()
 
-func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,reply,engine="native",artifacts=[],deliverable={}):
+## problem: what went wrong, in the provider's words, when the run failed.
+func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,reply,engine="native",artifacts=[],deliverable={},problem=""):
 	ledger.runs.push_front({"at":Time.get_datetime_string_from_system(),"ts":int(Time.get_unix_time_from_system()*1000),
 		"resident":resident_name,"model":model,"engine":engine,
 		"in":tokens_in,"out":tokens_out,"usd":snappedf(usd,0.000001),"source":source,"end":reason,
 		"title":task.strip_edges().left(160),"preview":reply.strip_edges().left(2000),
 		"artifacts":artifacts,"deliverable":deliverable})
+	if problem.strip_edges()!="": ledger.runs[0].problem = problem.strip_edges().left(300)
 	if ledger.runs.size()>200: ledger.runs.resize(200)
 	save_ledger()
 

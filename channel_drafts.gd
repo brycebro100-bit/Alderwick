@@ -69,7 +69,7 @@ func add(connector,entry,resident,title,text="",prompt=""):
 		if old<0: return false
 		updated.remove_at(old)
 	var item = {"id":next_id,"connector":connector,"channel":entry.channel_id,"resident":resident,"title":title,
-		"prompt":prompt,"text":text,"status":"waiting" if prompt!="" else "ready","note":""}
+		"prompt":prompt,"text":text,"status":"waiting" if prompt!="" else "ready","note":"","at":Time.get_unix_time_from_system()*1000.0}
 	if prompt=="":
 		item.text = clean(entry.kind,text)
 		if item.text=="":
