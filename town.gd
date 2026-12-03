@@ -985,7 +985,7 @@ func orch_overlay():
 		at += row_step
 	var main_x = command_x+column_w+20
 	var consent = rec.get("consent") if rec else null
-	var board_w = 300.0 if wd>=1100 and get_viewport().get_final_transform().get_scale().x>=0.85 else 0.0
+	var board_w = 0.0 if wd<900 else (300.0 if wd>=1100 else 240.0)
 	var main_w = r.end.x-24-main_x-(board_w+16 if board_w>0 else 0.0)
 	var card = approval_card(consent,main_w) if consent!=null else null
 	var sched = starnet.schedule_entries()

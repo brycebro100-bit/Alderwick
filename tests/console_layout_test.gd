@@ -54,7 +54,7 @@ func run():
 	check("A second Escape opens Pause",town.menu.state=="pause")
 	town.menu.close()
 	town.orch_open = true
-	check("Compact console hides the crew board",not (await area("crew:0")).has_area())
+	check("A small window still shows the crew board",(await area("crew:0")).has_area())
 	stage.size = Vector2i(1920,1080)
 	stage.size_2d_override = Vector2i(1564,880)
 	town.size = Vector2(1564,880)
