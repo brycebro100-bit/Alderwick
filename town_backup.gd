@@ -1,6 +1,6 @@
 extends RefCounted
 ## A backup of the town in one zip file: saved town, resident growth, factory, settings, dashboard, memories and personal skills.
-## Keys, connectors, channel messages, task history and work files are left out.
+## Keys, connectors, channel messages, task history, work files and their checkpoints are left out.
 ## A restore is only requested while the game runs; it is applied at the next start, before anything is loaded.
 
 const FILES = ["alderwick_save.json","alderwick.cfg","factory.json","settings.cfg","core-native/widgets.json","resident_classes.json","resident_names.json","resident_growth.json"]

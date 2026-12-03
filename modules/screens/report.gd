@@ -20,7 +20,7 @@ func copy():
 	body += "\n\nPrices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Press P to fetch OpenRouter's public price list (nothing about you is sent).")
 	if budget.live_job!=null: body += "\n    Fetching…"
 	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
-	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills. Not keys, connectors, history or work files.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
+	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills. Not keys, connectors, history, work files or rewind points.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
 	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
 
 func key(code):

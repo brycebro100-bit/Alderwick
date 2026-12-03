@@ -4,7 +4,7 @@ extends "res://modules/screens/screen.gd"
 var resident = -1
 var index = 0
 
-func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5]
+func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_R]
 
 func open_for(resident_id):
 	resident = resident_id
@@ -27,8 +27,46 @@ func rate(stars):
 	if level>0: starnet.w.log_event("%s reached level %d." % [who,level])
 
 func key(code):
-	if code in [KEY_UP,KEY_DOWN]: index = step(index,code,runs().size())
-	else: rate(code-KEY_0)
+	if code in [KEY_UP,KEY_DOWN]:
+		index = step(index,code,runs().size())
+		removing = null
+		note = ""
+	elif code==KEY_R: rewind()
+	else:
+		removing = null
+		rate(code-KEY_0)
+
+func rewind():
+	var rows = runs()
+	if rows.is_empty(): return
+	var row = rows[clampi(index,0,rows.size()-1)]
+	var checkpoint = str(row.get("checkpoint",row.get("runId","")))
+	if checkpoint=="":
+		note = "This older run has no restore point."
+		return
+	if starnet.checkpoint_busy(resident):
+		note = "Wait until this resident and their helpers finish before rewinding."
+		removing = null
+		return
+	if removing!=checkpoint:
+		removing = checkpoint
+		note = "Rewind this resident's work files? Press Rewind again to confirm. Current files are saved first."
+		return
+	removing = null
+	var result = starnet.checkpoint_store(resident).restore(starnet.checkpoint_workspace(resident),checkpoint)
+	if not result.get("ok",false):
+		note = result.get("message","Could not rewind the files.")
+		return
+	row.checkpoint = result.undo
+	starnet.budget.save_ledger()
+	var changed = result.changed
+	var skipped = result.skipped
+	var failed = result.failed
+	note = "Rewound files: " + (", ".join(PackedStringArray(changed)) if not changed.is_empty() else "nothing changed") + "."
+	if not skipped.is_empty(): note += " Skipped: " + ", ".join(PackedStringArray(skipped)) + "."
+	if not failed.is_empty(): note += " Could not change: " + ", ".join(PackedStringArray(failed)) + "."
+	note += " Press Rewind twice again to undo this rewind."
+
 
 func copy():
 	var snapshot = starnet.run_history(resident)
@@ -60,8 +98,8 @@ func copy():
 		var reply = str(row.get("preview","")).strip_edges()
 		if reply!="": body += "\n\n"+reply
 		if notice!="": body = notice+"\n\n"+body
-	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"body":body,
-		"hint":"↑ / ↓   Browse runs      1-5   Rate (0 clears)      J / Esc   Close"}
+	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"body":with_note(body),
+		"hint":"↑ / ↓   Browse runs     1-5   Rate     R   Rewind     J / Esc   Close"}
 
 func outputs_copy(row):
 	var sections = PackedStringArray()

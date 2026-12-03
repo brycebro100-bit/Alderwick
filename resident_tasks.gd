@@ -7,6 +7,7 @@ const NativeRunner = preload("res://native_runner.gd")
 const NativeTools = preload("res://native_tools.gd")
 const NativeBudget = preload("res://native_budget.gd")
 const NativeMemory = preload("res://native_memory.gd")
+const Checkpoints = preload("res://checkpoints.gd")
 const SecondBrain = preload("res://second_brain.gd")
 const TownSetup = preload("res://town_setup.gd")
 const Dossier = preload("res://resident_dossier.gd")
@@ -829,6 +830,17 @@ func agent_id_of(resident_id):
 	if resident_id<0: return "agent"
 	return "res-"+w.NAMES[resident_id].to_lower().replace(" ","-")
 
+func checkpoint_store(resident_id):
+	var who = NativeMemory.resident_key(w.NAMES[resident_id] if resident_id>=0 else "")
+	return Checkpoints.new("user://core-native/checkpoints".path_join(who))
+
+func checkpoint_workspace(resident_id):
+	var who = NativeMemory.resident_key(w.NAMES[resident_id] if resident_id>=0 else "")
+	return "user://core-native".path_join(who).path_join("files")
+
+func checkpoint_busy(resident_id):
+	return streams.any(func(stream): return stream.rec.resident==resident_id)
+
 func start_run(resident_id,prompt,allow_tools=true,system_override=""):
 	return launch_run(resident_id,prompt,allow_tools,system_override,0)
 
@@ -892,6 +904,9 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 		cfg.relay_port = port
 		cfg.relay_token = token
 	tb.model_cfg = cfg
+	var checkpoint = checkpoint_store(resident_id).capture(checkpoint_workspace(resident_id),rec.runId)
+	if not checkpoint.get("ok",false):
+		w.log_event("Could not save a restore point for %s before this run." % name_of(resident_id))
 	var err = runner.start(cfg,system,prompt,tb)
 	if err!="": return err
 	var stream = NativeStream.new(self,rec,runner)
@@ -980,7 +995,7 @@ class NativeStream:
 		var outputs = runner.tools.recorded_outputs()
 		bridge.budget.record_run(runner.payer,str(runner.cfg.model),runner.tokens_in,runner.tokens_out,runner.spent_usd,runner.price.source,
 			runner.stop_reason if runner.stop_reason!="" else runner.status,rec.prompt,rec.text,rec.engine,outputs,
-			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error))
+			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error),rec.runId)
 		if runner.status=="done":
 			rec.status = "done"
 			var est = {"local":"free (local)","live":"live price","catalog":"list price","estimate":"rough estimate"}.get(runner.price.source,"")

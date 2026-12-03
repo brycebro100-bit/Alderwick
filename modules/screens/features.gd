@@ -118,7 +118,7 @@ func open_guide():
 func start_over():
 	if not start_over_armed:
 		start_over_armed = true
-		return "This saves a backup of your town, then clears it the next time Alderwick starts: the town, factory, dashboard, memories, skills, second brain and jobs. Your keys, connectors, spending history and the residents' work files stay. Choose Start over again to confirm."
+		return "This saves a backup of your town, then clears it the next time Alderwick starts: the town, factory, dashboard, memories, skills, second brain and jobs. Your keys, connectors, spending history, the residents' work files and their rewind points stay. Choose Start over again to confirm."
 	start_over_armed = false
 	return "Close and reopen Alderwick to start over. A backup is saved first, and the setup guide runs again." if starnet.guide.request_fresh() else "It could not be requested."
 
