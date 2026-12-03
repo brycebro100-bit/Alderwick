@@ -109,6 +109,15 @@ static func crew_order(t):
 	order.sort_custom(func(a,b): return a<b if ranks[a]==ranks[b] else ranks[a]<ranks[b])
 	return [-1]+order
 
+## A small "Lv N" badge after a crew member's name; clicking it opens their run history, where growth is explained.
+static func level_badge(t,x,y,resident_name,target):
+	var text = t.starnet.growth.badge(resident_name)
+	var wide = t.mono.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(10)).x+10
+	var r = Rect2(x,y,wide,17)
+	t.panel(r,"4a3d14" if t.hover==target else "2a2410",4,"d6a640")
+	t.tag(r,target)
+	t.label(x+5,y+13,text,t.fs(10),"ffd88a",t.mono)
+
 static func field_crew(t,top,limit):
 	var x = 23
 	var width = 257
@@ -142,10 +151,12 @@ static func field_crew(t,top,limit):
 		var live = state[0]=="working"
 		t.dot(Vector2(x+13,y+15),(3.5+1.8*pulse) if live else 4.0,state[1])
 		var title = t.starnet.name_of(i)
-		t.label(x+26,y+19,title,t.fs(14),t.INK,t.bold,120)
 		var word = "needs your OK" if state[0]=="needs you" else state[0]
 		var ww = t.mono.get_string_size(word,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x
 		t.label(x+width-ww-10,y+18,word,t.fs(11),state[1],t.mono)
+		var name_room = minf(120,width-ww-90)   # the name, then its level badge, then the state word
+		t.label(x+26,y+19,title,t.fs(14),t.INK,t.bold,name_room)
+		level_badge(t,x+32+minf(name_room,t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),y+5,title,"crewlevel:%d" % i)
 		var line = ""
 		if live or state[0]=="needs you":
 			var seconds = int((Time.get_ticks_msec()-int(rec.get("t0",Time.get_ticks_msec())))/1000.0)

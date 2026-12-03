@@ -22,6 +22,9 @@ func rate(stars):
 	if stars==0: row.erase("rating")
 	else: row.rating = float(stars)
 	starnet.budget.save_ledger()
+	var who = str(row.get("resident",starnet.name_of(resident)))
+	var level = starnet.growth.rated(who,str(row.get("ts",row.get("at",""))),stars)
+	if level>0: starnet.w.log_event("%s reached level %d." % [who,level])
 
 func key(code):
 	if code in [KEY_UP,KEY_DOWN]: index = step(index,code,runs().size())
@@ -30,7 +33,6 @@ func key(code):
 func copy():
 	var snapshot = starnet.run_history(resident)
 	var rows = snapshot.get("runs",[])
-	var subtitle = "Recent runs"
 	var notice = str(snapshot.get("message",""))
 	var body = notice if notice!="" else "No recent runs."
 	if not rows.is_empty():
@@ -40,9 +42,9 @@ func copy():
 		var reason = str(row.get("end",""))
 		var outcome = {"done":"Completed","end":"Completed","error":"Failed","cancelled":"Cancelled",
 			"max_turns":"Turn limit","budget":"Budget stop"}.get(reason,reason.capitalize())
-		subtitle += "  ·  %s  ·  %d of %d  ·  %s" % ["Native" if engine=="native" else "Node relay",index+1,rows.size(),outcome]
 		var task = str(row.get("title","")).strip_edges()
-		body = task if task!="" else "Task title unavailable."
+		body = "Run %d of %d  ·  %s  ·  %s\n\n" % [index+1,rows.size(),"Native" if engine=="native" else "Node relay",outcome]
+		body += task if task!="" else "Task title unavailable."
 		var at = str(row.get("at","")).replace("T"," ")
 		var model = str(row.get("model","")).strip_edges()
 		body += "\n\n%s%s" % [at,("  ·  "+model) if at!="" and model!="" else model]
@@ -58,7 +60,7 @@ func copy():
 		var reply = str(row.get("preview","")).strip_edges()
 		if reply!="": body += "\n\n"+reply
 		if notice!="": body = notice+"\n\n"+body
-	return {"title":starnet.name_of(resident)+" · Run history","subtitle":subtitle,"body":body,
+	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"body":body,
 		"hint":"↑ / ↓   Browse runs      1-5   Rate (0 clears)      J / Esc   Close"}
 
 func outputs_copy(row):

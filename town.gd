@@ -1620,6 +1620,10 @@ func field_input(e):
 			town_chat.open(int(id.get_slice(":",1)))
 			get_viewport().set_input_as_handled()
 			return
+		if e.button_index==MOUSE_BUTTON_LEFT and id.begins_with("crewlevel:"):
+			screens.history.open_for(int(id.get_slice(":",1)))
+			get_viewport().set_input_as_handled()
+			return
 		if e.button_index==MOUSE_BUTTON_LEFT and id.begins_with("crewrow:"):
 			town_chat.open(int(id.get_slice(":",1)))
 			get_viewport().set_input_as_handled()

@@ -19,6 +19,7 @@ var card = PanelContainer.new()
 var card_text = Label.new()
 var who_label = Label.new()
 var who_detail = Label.new()
+var who_growth = Label.new()   # level, XP to next, confidence and reliability
 var starters = HFlowContainer.new()
 var last_state = ""
 var last_roster = ""
@@ -96,6 +97,11 @@ func _ready():
 	who_detail.add_theme_color_override("font_color",Color("8fb0b8"))
 	who_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(who_detail)
+	who_growth.add_theme_font_override("font",town.mono)
+	who_growth.add_theme_font_size_override("font_size",12)
+	who_growth.add_theme_color_override("font_color",Color("ffd88a"))
+	who_growth.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	names.add_child(who_growth)
 	stop.text = "Stop"
 	stop.pressed.connect(func(): town.starnet.cancel_run(recipient))
 	header.add_child(stop)
@@ -279,6 +285,7 @@ func refresh():
 	var c = sn.classes.class_of(town.w.NAMES[recipient]) if recipient>=0 else {}
 	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])
 	who_detail.add_theme_color_override("font_color",Color(state[1]))
+	who_growth.text = sn.growth.line(sn.name_of(recipient))
 	stop.visible = busy
 	card.visible = pending!=null
 	if pending!=null:
