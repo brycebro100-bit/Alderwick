@@ -46,6 +46,7 @@ var starnet_panel = preload("res://starnet_panel.gd").new()   # Recruit and Reci
 var walking_menu = preload("res://walking_menu.gd").new()
 var interview_view = preload("res://interview_view.gd").new()
 var console_section = "Crew"
+var desk_tools_open = false
 var progress_expanded = true
 var crew_expanded = true
 var rail_asks = {}   # resident -> [the approval card, when the rail first showed it]
@@ -410,6 +411,19 @@ func button_bar(items,x,y,width,draw=true):
 func key_button(title,code):
 	return [title,"key:%d" % code]
 
+func command_row(r,title,code):
+	var id = "key:%d" % code
+	if hover==id:
+		panel(r,"1d3a46",4)
+		rect(Rect2(r.position.x,r.position.y,3,r.size.y),"5ef2ff")
+	var shortcut = OS.get_keycode_string(code)
+	var key_width = mono.get_string_size(shortcut,HORIZONTAL_ALIGNMENT_LEFT,-1,fs(11)).x+12
+	label(r.position.x+9,r.position.y+r.size.y/2+fs(13)*0.35,title,fs(13),INK,sans,r.size.x-key_width-20)
+	var badge = Rect2(r.end.x-key_width-6,r.position.y+3,key_width,r.size.y-6)
+	panel(badge,"19343b",3,"45626a")
+	label(badge.position.x+6,badge.position.y+fs(11)+1,shortcut,fs(11),"dcefff",mono)
+	tag(r,id)
+
 ## Turns a reader's key hint ("Enter   Add     ↑ / ↓   Browse") into buttons for the same keys.
 func hint_buttons(hint):
 	var out = []
@@ -466,6 +480,10 @@ func restore_panel():
 	ui.queue_redraw()
 
 func click(id):
+	if id=="desk_tools":
+		desk_tools_open = not desk_tools_open
+		ui.queue_redraw()
+		return
 	if id=="minimize_reader":
 		minimize_panel("reader",str(reader_mode).capitalize())
 		return
@@ -538,29 +556,42 @@ func screen_overlay():
 	var r = Rect2((size.x-wd)/2,(size.y-wd*9.0/16.0)/2-8,wd,wd*9.0/16.0)
 	panel(r.grow(14),"15232d",16,"3d6170")
 	ui.draw_rect(r.grow(2),Color("05090c"))
-	preload("res://screen.gd").paint(ui,r,w,w.agents[id])
-	panel(Rect2(r.position.x-4,r.position.y-48,r.size.x+8,37),"10242d",6,"39535a")
-	label(r.position.x+8,r.position.y-26,"DESK %02d  /  %d     ·     %s" % [id+1,w.agents.size(),w.NAMES[id].to_upper()],fs(14),"bfe9f5",mono)
 	var ask = starnet.runs.get(id)
+	var card = approval_card(ask.consent,r.size.x-40) if ask and ask.get("consent")!=null else null
+	var card_bottom = r.end.y-12
+	var content_bottom = card_bottom-card.height-8 if card else r.end.y
+	preload("res://screen.gd").paint(ui,r,w,w.agents[id],content_bottom)
+	panel(Rect2(r.position.x-4,r.position.y-48,r.size.x+8,37),"10242d",6,"39535a")
+	chip(Rect2(r.position.x+4,r.position.y-45,34,30),"‹","key:%d" % KEY_LEFT)
+	chip(Rect2(r.position.x+42,r.position.y-45,34,30),"›","key:%d" % KEY_RIGHT)
+	label(r.position.x+86,r.position.y-25,"DESK %02d / %d  ·  %s" % [id+1,w.agents.size(),w.NAMES[id].to_upper()],fs(14),"bfe9f5",mono)
 	var engine = ask.get("engine","core") if starnet.run_active(id) else starnet.engine_for(id)
 	var model = str(starnet.model_for(id)).left(32)
 	var link = ("Native" if engine=="native" else ("Core" if starnet.connected() else "Core offline"))
 	if model!="": link += "  ·  "+model
 	if engine=="native" or starnet.connected(): link += "  ·  "+starnet.spend_today()
-	var lw = mono.get_string_size(link,HORIZONTAL_ALIGNMENT_LEFT,-1,fs(13)).x
-	label(r.end.x-lw,r.position.y-26,link,fs(13),"6dffb0" if engine=="native" or starnet.connected() else "ffc65e",mono)
+	if explorer.mode!=explorer.View.ATLAS: chip(Rect2(r.end.x-204,r.position.y-45,104,30),"Minimize","minimize_desk")
+	chip(Rect2(r.end.x-94,r.position.y-45,90,30),"Close","key:%d" % KEY_ESCAPE)
 	task_edit.position = Vector2(r.position.x,r.end.y+16)
 	task_edit.size = Vector2(r.size.x-192,36)
 	if task_edit.visible: draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
 	if task_note!="" and not task_edit.visible: label(r.position.x,r.end.y+34,task_note.left(110),fs(14),"ffc65e" if not task_note.begins_with("Sent") else "6dffb0")
-	if ask and ask.get("consent")!=null:
-		draw_journal_approval(Rect2(r.position.x+20,r.end.y-104,r.size.x-40,92),ask.consent)
+	if card: draw_journal_approval(Rect2(r.position.x+20,card_bottom-92,r.size.x-40,92),ask.consent,card)
 	if not task_edit.visible:
-		var actions = [["RESIDENT", ""],["Chat","resident_chat"],key_button("Steer" if starnet.run_active(id) else "Task",KEY_T),["TOOLS", ""],key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G),["NAVIGATE", ""],key_button("Previous",KEY_LEFT),key_button("Next",KEY_RIGHT),key_button("Close",KEY_ESCAPE),["TASK", ""],key_button("Cancel task",KEY_C)]
-		if explorer.mode!=explorer.View.ATLAS:
-			actions.append(["Minimize","minimize_desk"])
-		var height = button_bar(actions,20,0,size.x-40,false)
-		button_bar(actions,20,size.y-height-8,size.x-40)
+		var by = r.end.y+12
+		chip(Rect2(r.position.x,by,110,34),"Chat","resident_chat",true)
+		chip(Rect2(r.position.x+118,by,110,34),"Steer" if starnet.run_active(id) else "Task","key:%d" % KEY_T)
+		chip(Rect2(r.position.x+236,by,110,34),"Tools  ·  Tab","desk_tools",desk_tools_open)
+		var scale = r.size.x/640.0
+		var cancel = Rect2(r.position.x+175*scale,r.position.y+171*scale,120,30)
+		panel(cancel,"322319" if hover=="key:%d" % KEY_C else "1c2022",6,"ffc65e")
+		label(cancel.position.x+15,cancel.position.y+20,"Cancel task",fs(13),"ffe2a8",bold)
+		tag(cancel,"key:%d" % KEY_C)
+		if desk_tools_open:
+			var tools = [key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G)]
+			var pop = Rect2(r.position.x+236,r.position.y+60,190,tools.size()*32+5)
+			panel(pop,"10242d",8,"5ef2ff")
+			for i in tools.size(): command_row(Rect2(pop.position.x+5,pop.position.y+4+i*32,pop.size.x-10,29),tools[i][0],int(tools[i][1].substr(4)))
 
 # The Orchestrator console: its current goal, live log (delegations, tool calls, results) and the town's schedules.
 func open_workflow_picker():
@@ -897,18 +928,8 @@ func orch_overlay():
 		return
 	ui.draw_rect(Rect2(Vector2.ZERO,size),Color(0.0,0.02,0.04,0.97))
 	hits.clear()
-	var bar = []
-	var section = ""
-	for row in orch_buttons():
-		if row[0]!="": section = row[0]
-		if section==console_section and row[1]!=KEY_ESCAPE:
-			if row[1]==KEY_ENTER and starnet.runs.get(starnet.console_resident())==null and starnet.chat.rows().is_empty(): continue
-			if row[1]==KEY_C: continue
-			bar.append(key_button(row[2].get_slice("  ",1),row[1]))
-	if console_section=="Crew": bar += [["TASK", ""],key_button("Cancel task",KEY_C)]
 	var wd = minf(1180,size.x-80)
-	var bar_height = 44+button_bar(bar,0,0,wd-40,false)
-	var r = Rect2(size.x/2-wd/2,14,wd,size.y-bar_height-76)
+	var r = Rect2(size.x/2-wd/2,14,wd,size.y-78)
 	panel(r,"0c1820f5",14,"d9c27a")
 	label(r.position.x+28,r.position.y+44,"The Orchestrator",30,"f2e2a8",serif)
 	if not task_edit.visible:
@@ -928,32 +949,50 @@ func orch_overlay():
 	var model = str(starnet.model_for(target))
 	if model!="": label(r.position.x+30,r.position.y+96,"Model  ·  "+model,fs(12),"bfe9f5",mono,wd-60)
 	var y = r.position.y+124
+	var column_w = 228.0
+	var command_x = r.position.x+24
+	var command_y = y-12
+	var row_step = minf(26.0,(r.end.y-command_y-22)/24.0)
+	panel(Rect2(command_x,command_y,column_w,r.end.y-command_y-16),"0a161d",8,"24434f")
+	var at = command_y+4
+	for row in orch_buttons():
+		if row[0]!="":
+			label(command_x+10,at+fs(11)+2,row[0].to_upper(),fs(11),"d9c27a",mono)
+			tag(Rect2(command_x+5,at,column_w-10,row_step),"console_tab:"+row[0])
+			at += row_step
+		if row[1] in [KEY_ENTER,KEY_ESCAPE]: continue
+		command_row(Rect2(command_x+5,at,column_w-10,row_step-1),row[2].get_slice("  ",1),row[1])
+		at += row_step
+	var main_x = command_x+column_w+20
 	var consent = rec.get("consent") if rec else null
-	var card = approval_card(consent,wd-48) if consent!=null else null
+	var board_w = 300.0 if wd>=1100 and get_viewport().get_final_transform().get_scale().x>=0.85 else 0.0
+	var main_w = r.end.x-24-main_x-(board_w+16 if board_w>0 else 0.0)
+	var card = approval_card(consent,main_w) if consent!=null else null
 	var sched = starnet.schedule_entries()
 	var selected_row = selected_schedule_index(sched)
 	var first = clampi(selected_row-ORCH_SCHEDULE_ROWS+1,0,maxi(0,sched.size()-ORCH_SCHEDULE_ROWS))
 	var last = mini(first+ORCH_SCHEDULE_ROWS,sched.size())
 	var row_height = fs(12)+8
 	var head_height = fs(14)+22
-	var sched_height = head_height+row_height*maxi(1,last-first)+(row_height if starnet.routine_edit_note!="" else 0)+8
+	var controls_height = fs(14)+20 if not sched.is_empty() else 0
+	var sched_height = head_height+controls_height+row_height*maxi(1,last-first)+(row_height if starnet.routine_edit_note!="" else 0)+8
 	# A long approval card takes the schedule's space, so the card is never cut off.
-	if card and card.height>r.end.y-y-sched_height-60: sched_height = 0
+	if card and card.height>r.end.y-(y+58)-sched_height-60: sched_height = 0
 	var bottom = r.end.y-sched_height-8
-	var board_w = 340.0 if wd>=900 else 0.0
-	var main_w = wd-60-(board_w+16 if board_w>0 else 0.0)
 	var talk_lines = conversation_lines(rec,main_w)
-	if board_w>0: draw_crew_board(Rect2(r.end.x-board_w-24,y-14,board_w,bottom-(y-14)-(card.height+16 if card else 0.0)))
+	if board_w>0: draw_crew_board(Rect2(r.end.x-board_w-24,y-14,board_w,r.end.y-y-2))
+	if not task_edit.visible:
+		chip(Rect2(main_x,y,230,38),"Message the Orchestrator","key:%d" % KEY_ENTER,true)
+	y += 58
 	if rec==null and talk_lines.is_empty() and not task_edit.visible:
-		label(r.position.x+30,y+22,"READY WHEN YOU ARE",fs(12),"d9c27a",mono)
-		label(r.position.x+30,y+58,"Give the crew a goal or ask a question.",fs(18),"eaf9ff",sans,main_w)
-		label(r.position.x+30,y+84,"The Orchestrator can coordinate the next steps for you.",fs(14),"bfe9f5",sans,main_w)
-		chip(Rect2(r.position.x+30,y+106,230,38),"Message the Orchestrator","key:%d" % KEY_ENTER,true)
+		label(main_x,y+22,"READY WHEN YOU ARE",fs(12),"d9c27a",mono)
+		label(main_x,y+58,"Give the crew a goal or ask a question.",fs(18),"eaf9ff",sans,main_w)
+		label(main_x,y+84,"The Orchestrator can coordinate the next steps for you.",fs(14),"bfe9f5",sans,main_w)
 	if rec or not talk_lines.is_empty():
 		var lines = talk_lines
 		if talk_lines.is_empty():
-			label(r.position.x+30,y,"GOAL",fs(11),"7d9ba8",mono)
-			label(r.position.x+30,y+24,rec.prompt.left(110),fs(16),"eaf9ff",bold,main_w)
+			label(main_x,y,"GOAL",fs(11),"8fb0bd",mono)
+			label(main_x,y+24,rec.prompt.left(110),fs(16),"eaf9ff",bold,main_w)
 			y += 40
 			for l in rec.lines: lines.append([l[0],l[1].to_html(false)])
 			var said = rec.text.strip_edges().replace("\n"," ")
@@ -962,17 +1001,17 @@ func orch_overlay():
 				lines.append([said.left(per),"eaf9ff"])
 				said = said.substr(per)
 		else:
-			label(r.position.x+30,y,"CONVERSATION",fs(11),"7d9ba8",mono)
+			label(main_x,y,"CONVERSATION",fs(11),"8fb0bd",mono)
 			y += 6
 		var log_height = fs(13)+7
 		var room = maxi(0,int((bottom-y-(card.height+8 if card else 0.0))/log_height))
 		for l in lines.slice(maxi(0,lines.size()-room)):
-			label(r.position.x+30,y+log_height,l[0].left(118),fs(13),l[1],mono,main_w)
+			label(main_x,y+log_height,l[0].left(118),fs(13),l[1],mono,main_w)
 			y += log_height
-	if card: draw_journal_approval(Rect2(r.position.x+24,bottom-92,wd-48,92),consent,card)
+	if card: draw_journal_approval(Rect2(main_x,bottom-92,main_w,92),consent,card)
 	if sched_height>0:
 		var top = r.end.y-sched_height
-		line(Vector2(r.position.x+24,top),Vector2(r.end.x-24,top),"24434f")
+		line(Vector2(main_x,top),Vector2(main_x+main_w,top),"24434f")
 		var schedule_title = "SCHEDULED TASKS"
 		var actions = []
 		if not sched.is_empty():
@@ -980,33 +1019,25 @@ func orch_overlay():
 			if sched.size()>1: actions = [key_button("Previous",KEY_UP),key_button("Next",KEY_DOWN)]
 			if selected_row>=0 and sched[selected_row].editable:
 				actions += [key_button("Resume" if sched[selected_row].paused else "Pause",KEY_P),key_button("Remove",KEY_X)]
-		label(r.position.x+30,top+fs(11)+12,schedule_title,fs(11),"7d9ba8",mono)
-		if not actions.is_empty(): button_bar(actions,r.end.x-460,top+5,450)
-		var row_y = top+head_height
+		label(main_x,top+fs(11)+12,schedule_title,fs(11),"8fb0bd",mono,main_w)
+		if not actions.is_empty(): button_bar(actions,main_x,top+head_height,main_w)
+		var row_y = top+head_height+controls_height
 		if sched.is_empty():
-			label(r.position.x+30,row_y+fs(12),starnet.schedule_empty_text(),fs(12),"bfe9f5",mono)
+			label(main_x,row_y+fs(12),starnet.schedule_empty_text(),fs(12),"bfe9f5",mono,main_w)
 		for i in range(first,last):
-			var row = Rect2(r.position.x+24,row_y+(i-first)*row_height,wd-48,row_height)
+			var row = Rect2(main_x,row_y+(i-first)*row_height,main_w,row_height)
 			if hover=="sched:%d" % i: panel(row,"16303b",4)
 			tag(row,"sched:%d" % i)
 			var selected_prefix = "› " if i==selected_row else "  "
-			label(r.position.x+30,row.position.y+fs(12)+2,selected_prefix+sched[i].line,fs(12),"f2e2a8" if i==selected_row else "bfe9f5",mono,wd-60)
+			label(main_x,row.position.y+fs(12)+2,selected_prefix+sched[i].line,fs(12),"f2e2a8" if i==selected_row else "bfe9f5",mono,main_w)
 		if starnet.routine_edit_note!="":
-			label(r.position.x+30,r.end.y-10,starnet.routine_edit_note,fs(12),"bfe9f5",mono,wd-60)
+			label(main_x,r.end.y-10,starnet.routine_edit_note,fs(12),"bfe9f5",mono,main_w)
 	task_edit.position = Vector2(r.position.x,r.end.y+8)
 	task_edit.size = Vector2(wd-192,36)
 	if task_edit.visible: draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
 	var console_note = task_note
 	if starnet.workflow and starnet.workflow.error!="": console_note = starnet.workflow.error
 	if console_note!="" and not task_edit.visible: label(r.position.x,r.end.y+32,console_note.left(120),fs(14),"bfe9f5",null,wd)
-	if not task_edit.visible:
-		var top = size.y-bar_height-10
-		panel(Rect2(r.position.x,top-6,wd,bar_height+10),"10242d",9,"39535a")
-		var tx = r.position.x+18
-		for tab_name in ["Crew","Town tools","Orchestrator","Settings"]:
-			chip(Rect2(tx,top,135,32),tab_name,"console_tab:"+tab_name,console_section==tab_name)
-			tx += 143
-		button_bar(bar,r.position.x+18,top+43,wd-40)
 
 func draw_entry_actions(at):
 	chip(Rect2(at,Vector2(90,36)),"Submit","entry_submit")
@@ -1114,7 +1145,7 @@ func draw_journal_approval(box,consent,card=null):
 		card_since = Time.get_ticks_msec()
 	var points = fs(14)
 	box = Rect2(box.position.x,box.end.y-card.height,box.size.x,card.height)
-	panel(box,"3a2a0cf2",8,"ffc65e")
+	panel(box,"3a2a0c",8,"ffc65e")
 	for row in card.titles.size():
 		label(box.position.x+16,box.position.y+points+9+row*(points+4),card.titles[row],points,"ffe2a8",bold)
 	button_bar(card.buttons,box.end.x-card.buttons_width-12,box.position.y+7,card.buttons_width+8)
@@ -1466,6 +1497,7 @@ func desk_input(e):
 			return true
 		if e is InputEventKey and e.pressed and not e.echo:
 			match e.keycode:
+				KEY_TAB: desk_tools_open = not desk_tools_open
 				KEY_Y,KEY_N:
 					var rec = starnet.runs.get(explorer.viewing)
 					if rec and rec.get("consent")!=null:
@@ -1497,7 +1529,10 @@ func desk_input(e):
 				KEY_M: screens.memory.open_for(explorer.viewing)
 				KEY_V: open_model_editor(explorer.viewing)
 				KEY_J: screens.history.open_for(explorer.viewing)
-				KEY_E,KEY_ESCAPE: explorer.viewing = -1
+				KEY_ESCAPE:
+					if desk_tools_open: desk_tools_open = false
+					else: explorer.viewing = -1
+				KEY_E: explorer.viewing = -1
 				KEY_LEFT,KEY_A: explorer.viewing = posmod(explorer.viewing-1,w.agents.size())
 				KEY_RIGHT,KEY_D: explorer.viewing = posmod(explorer.viewing+1,w.agents.size())
 		if e is InputEventMouseMotion: hover = hit(e.position)
@@ -1505,7 +1540,10 @@ func desk_input(e):
 			var id = hit(e.position)
 			if id=="minimize_desk": minimize_panel("desk","resident desk")
 			elif id=="resident_chat": town_chat.open(explorer.viewing)
-			elif id.begins_with("card:") or id.begins_with("key:"): click(id)
+			elif id=="desk_tools": click(id)
+			elif id.begins_with("card:") or id.begins_with("key:"):
+				desk_tools_open = false
+				click(id)
 			else: explorer.viewing = -1
 		explorer.active = explorer.viewing<0 and not help_open
 		get_viewport().set_input_as_handled()
