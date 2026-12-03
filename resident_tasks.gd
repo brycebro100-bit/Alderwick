@@ -77,6 +77,7 @@ var chat = OrchestratorChat.new()     # what the player and the Orchestrator sai
 var dossiers = Dossier.new()     # what the player said about each resident they added
 var guide = TownSetup.new()      # first-run setup, each resident's job, starting over
 var classes = preload("res://starnet_catalog.gd").new()   # the StarNet class each resident was recruited as
+var growth = preload("res://resident_growth.gd").new()     # each resident's level, confidence and reliability
 var brain = SecondBrain.new()
 var brain_jobs = {}       # helper number -> who finished the task being read
 var launched_pid = -1
@@ -115,6 +116,7 @@ func setup(world):
 		add_child(part)
 	ai.dictation = ""
 	brain = SecondBrain.new(core_dir())
+	if not get_tree().root.get_meta("headless_test",false): growth.load_from("user://")
 	load_ai()
 	load_skill_preferences()
 
@@ -918,7 +920,10 @@ func on_stream_end(s,ok,why):
 		helpers.complete(rec.helper_id, rec)
 		return
 	var name = name_of(rec.resident)
-	quests.settle_run(rec.runId,rec.status=="done" and rec.get("stopReason","end")=="end")
+	var finished = rec.status=="done" and rec.get("stopReason","end")=="end"
+	quests.settle_run(rec.runId,finished)
+	var level = growth.run_ended(name,finished,rec.status=="cancelled")
+	if level>0: w.log_event("%s reached level %d." % [name,level])
 	if rec.status=="done" and rec.get("aloud",false):
 		# Only the answer: text written before a tool call stays on screen.
 		var said = s.runner.messages.filter(func(message): return message.role=="assistant")
