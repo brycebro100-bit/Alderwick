@@ -23,10 +23,6 @@ var who_label = Label.new()
 var who_detail = Label.new()
 var who_growth = Label.new()   # level, XP to next, confidence and reliability
 var starters = HFlowContainer.new()
-var goal_strip = HBoxContainer.new()
-var goal_label = Label.new()
-var goal_pause = Button.new()
-var goal_clear = Button.new()
 var gauge = Button.new()           # the context gauge: a bar under a short label; click to show the token count
 var gauge_bar = Control.new()
 var gauge_state = {}
@@ -140,16 +136,6 @@ func _ready():
 	close.text = "Close"
 	close.pressed.connect(dismiss)
 	header.add_child(close)
-	column.add_child(goal_strip)
-	goal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	goal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	goal_strip.add_child(goal_label)
-	goal_pause.text = "Pause"
-	goal_pause.pressed.connect(func(): town.starnet.pause_goal(recipient); refresh())
-	goal_strip.add_child(goal_pause)
-	goal_clear.text = "Clear"
-	goal_clear.pressed.connect(func(): town.starnet.clear_goal(recipient); refresh())
-	goal_strip.add_child(goal_clear)
 	transcript.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	transcript.scroll_following = true
 	transcript.selection_enabled = true
@@ -281,7 +267,6 @@ func submit(value):
 	var sn = town.starnet
 	value = value.strip_edges()
 	if value=="": return
-	if not value.begins_with("/goal "): sn.pause_goal(recipient)
 	var rec = sn.runs.get(recipient,{})
 	var asking = rec.get("consent")
 	if asking!=null and asking.get("tool")=="brief.ask":
@@ -323,11 +308,6 @@ func refresh():
 	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])
 	who_detail.add_theme_color_override("font_color",Color(state[1]))
 	who_growth.text = sn.growth.line(sn.name_of(recipient))
-	var goal = sn.goals.get_goal(recipient)
-	goal_strip.visible = not goal.is_empty()
-	if not goal.is_empty():
-		goal_label.text = "Goal: %s · Turn %d of %d · %s%s" % [goal.text,goal.turns,goal.cap,goal.status,(" — "+goal.reason if goal.reason!="" else "")]
-		goal_pause.disabled = goal.status!="active"
 	stop.visible = busy
 	card.visible = pending!=null
 	if pending!=null:
