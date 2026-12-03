@@ -23,6 +23,8 @@ var job = null             # a tool still working (web): {call, job}
 var steer_queue = []
 var tokens_in = 0
 var tokens_out = 0
+var sent_estimate = 0      # characters/4 of everything in the latest request (system words, messages, tool list)
+var context = {}           # the latest request's size: {used, measured}; measured = the provider counted it
 var tool_count = 0
 var budget = null          # native_budget.gd (optional): prices each turn and enforces the caps
 var price = {"in":0.0,"out":0.0,"source":"local"}
@@ -117,6 +119,7 @@ func turn_done():
 	retries = 0
 	tokens_in += p.tokens_in
 	tokens_out += p.tokens_out
+	context = {"used":p.tokens_in,"measured":true} if p.tokens_in>0 else {"used":sent_estimate,"measured":false}
 	messages.append({"role":"assistant","content":p.text,"tool_calls":p.tool_calls})
 	if budget and stop_for_budget(budget.cost(price,p.tokens_in,p.tokens_out)): return
 	if p.tool_calls.is_empty() and steer_queue.is_empty():
@@ -200,7 +203,10 @@ func next_turn():
 	provider.on_delta = func(d):
 		if on_text.is_valid(): on_text.call(d)
 	var plan = tools.open_checklist()
-	var err = provider.start(cfg,system if plan=="" else system+"\n\n"+plan,messages,tools.defs())
+	var words = system if plan=="" else system+"\n\n"+plan
+	var defs = tools.defs()
+	sent_estimate = ceili((words.length()+JSON.stringify(messages).length()+JSON.stringify(defs).length())/4.0)
+	var err = provider.start(cfg,words,messages,defs)
 	if err!="":
 		provider = null
 		status = "failed"

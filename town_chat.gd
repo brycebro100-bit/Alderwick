@@ -2,6 +2,8 @@ extends PanelContainer
 ## Town chat, laid out like StarNet's COMMS: the crew list on the left with each one's live state, the conversation on
 ## the right. While a resident works you see each tool they use, can steer them by typing, stop them, and answer
 ## approvals or questions right here. Esc or Close returns to walking.
+## The header shows how full the model's context window is for this conversation; hover it or click it for the
+## token count.
 
 var town
 var recipient = -1
@@ -20,6 +22,10 @@ var card_text = Label.new()
 var who_label = Label.new()
 var who_detail = Label.new()
 var starters = HFlowContainer.new()
+var gauge = Button.new()           # the context gauge: a bar under a short label; click to show the token count
+var gauge_bar = Control.new()
+var gauge_state = {}
+var gauge_detail = false
 var last_state = ""
 var last_roster = ""
 var feedback = ""
@@ -96,6 +102,22 @@ func _ready():
 	who_detail.add_theme_color_override("font_color",Color("8fb0b8"))
 	who_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(who_detail)
+	gauge.flat = true
+	gauge.custom_minimum_size = Vector2(150,34)
+	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	gauge.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	gauge.add_theme_font_override("font",town.mono)
+	gauge.add_theme_font_size_override("font_size",12)
+	gauge.pressed.connect(func():
+		gauge_detail = not gauge_detail
+		show_gauge())
+	header.add_child(gauge)
+	gauge_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gauge_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	gauge_bar.offset_top = -7
+	gauge_bar.offset_bottom = -2
+	gauge_bar.draw.connect(draw_gauge)
+	gauge.add_child(gauge_bar)
 	stop.text = "Stop"
 	stop.pressed.connect(func(): town.starnet.cancel_run(recipient))
 	header.add_child(stop)
@@ -289,9 +311,11 @@ func refresh():
 	status.text = feedback if feedback!="" else ("Working on it…" if busy and pending==null else "")
 	status.visible = status.text!=""
 	update_send()
-	var shape = str([recipient,rec.get("runId"),rec.get("status"),rec.get("text","").length(),rec.get("lines",[]).size(),pending!=null])
+	var shape = str([recipient,rec.get("runId"),rec.get("status"),rec.get("text","").length(),rec.get("lines",[]).size(),pending!=null,rec.get("ctx"),sn.budget.live_at])
 	if last_state==shape: return
 	last_state = shape
+	gauge_state = sn.context_gauge(recipient)
+	show_gauge()
 	transcript.clear()
 	var rows = sn.conversation(recipient).rows()
 	for message in rows: bubble(message.who=="you",sn.name_of(recipient),str(message.text))
@@ -312,6 +336,20 @@ func refresh():
 			transcript.pop()
 			transcript.pop()
 		if rec.get("chat_turn",false) and str(rec.get("text",""))!="": bubble(false,sn.name_of(recipient),str(rec.text))
+
+func show_gauge():
+	var g = gauge_state
+	gauge.text = "Context  "+(g.count if gauge_detail and g.count!="" else g.label)
+	gauge.tooltip_text = g.detail+"\nHow much of the model's memory for one request this conversation fills. Click to switch views."
+	gauge.add_theme_color_override("font_color",g.colour)
+	gauge.add_theme_color_override("font_hover_color",g.colour.lightened(0.2))
+	gauge_bar.visible = g.level!="unknown"
+	gauge_bar.queue_redraw()
+
+func draw_gauge():
+	var r = Rect2(Vector2.ZERO,gauge_bar.size)
+	gauge_bar.draw_rect(r,Color("1c3540"))
+	if gauge_state.get("frac",0.0)>0: gauge_bar.draw_rect(Rect2(r.position,Vector2(maxf(2.0,r.size.x*gauge_state.frac),r.size.y)),gauge_state.colour)
 
 func bubble(mine,name,text):
 	transcript.push_paragraph(HORIZONTAL_ALIGNMENT_RIGHT if mine else HORIZONTAL_ALIGNMENT_LEFT)
