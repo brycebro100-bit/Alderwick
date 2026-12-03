@@ -36,8 +36,6 @@ var state = ""
 var back_to = "title"
 var hover = ""
 var settings_group = 0
-var choices = PopupMenu.new()
-var choosing = ""
 var budget_view = false
 var hits = []
 var tracks = {}            # range setting key -> the rectangle of its slider track
@@ -64,10 +62,6 @@ var s = {"window":0,"quality":0,"render":100,"fps":0,"vsync":0,"sens":10,"fov":7
 
 func _ready():
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(choices)
-	choices.id_pressed.connect(func(index):
-		change(choosing,index-int(s[choosing]))
-		town.ui.queue_redraw())
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for k in ["key","model","base_url","fallback"]:
 		var e = LineEdit.new()
@@ -331,9 +325,7 @@ func activate(id):
 			town.w.save_game()
 			town.get_tree().quit()
 		_:
-			if id.begins_with("choose:"):
-				choose_setting(id.get_slice(":",1))
-			elif id.begins_with("group:"):
+			if id.begins_with("group:"):
 				settings_group = int(id.get_slice(":",1))
 				if state=="ai": go("settings")
 				hover = "tabs"
@@ -376,18 +368,6 @@ func setting_value(row):
 	var v = s[row[0]]
 	if row[2]=="list": return row[3][v]
 	return "%.1fx" % (v/10.0) if row[0]=="sens" else "%d%s" % [v,row[3][3]]
-
-func choose_setting(key):
-	for row in ROWS:
-		if row[0]!=key or row[2]!="list": continue
-		choosing = key
-		choices.clear()
-		for index in row[3].size():
-			choices.add_radio_check_item(row[3][index],index)
-			choices.set_item_checked(index,index==s[key])
-		var point = get_viewport().get_mouse_position() if choices.is_embedded() else Vector2(DisplayServer.mouse_get_position())
-		choices.popup(Rect2i(Vector2i(point),Vector2i(165,0)))
-		return
 
 # ---------- drawing pieces ----------
 func box(r,fill,radius=8,edge=Color(0,0,0,0)):

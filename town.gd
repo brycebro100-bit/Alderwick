@@ -1325,7 +1325,7 @@ func _input(e):
 			away_since = previous*1000.0
 			night_away_reason = (night_reason if night_reason!="" else "No eligible job was started. Look in Features to check night shift.") if starnet.night_shift.state.on else ""
 			screens.briefing.greet.call_deferred()
-	if not menu or menu.choices.visible: return
+	if not menu: return
 	# From the top of the screen down: the first layer that takes the event ends it.
 	for layer in [entry_click_input,entry_input,starnet_panel_input,chat_input,menu_input,reader_input,console_input,desk_input,map_input]:
 		if layer.call(e): return
@@ -1744,6 +1744,13 @@ func field_input(e):
 			KEY_F1:
 				help_open = not help_open
 			KEY_ESCAPE:
+				if walking_menu.expanded:
+					walking_menu.expanded = false
+					menu.s.walking_menu = 0
+					menu.save_settings()
+					ui.queue_redraw()
+					get_viewport().set_input_as_handled()
+					return true
 				if w.factory.build_mode: w.factory.build_mode = false
 				elif help_open or explorer.message_time>0:
 					help_open = false

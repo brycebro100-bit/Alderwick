@@ -43,6 +43,16 @@ func run():
 	while not town.w.scene_ready: await process_frame
 	await frames(20)
 	town.menu.close()
+	town.change_view(town.explorer.View.EYES)
+	town.walking_menu.expanded = true
+	var escape = InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	town._input(escape)
+	check("Escape closes the expanded Town menu before Pause",not town.walking_menu.expanded and town.menu.state=="")
+	town._input(escape)
+	check("A second Escape opens Pause",town.menu.state=="pause")
+	town.menu.close()
 	town.orch_open = true
 	check("Compact console hides the crew board",not (await area("crew:0")).has_area())
 	stage.size = Vector2i(1920,1080)
