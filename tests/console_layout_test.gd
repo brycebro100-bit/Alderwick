@@ -44,6 +44,16 @@ func run():
 	await frames(20)
 	town.menu.close()
 	town.orch_open = true
+	check("Compact console hides the crew board",not (await area("crew:0")).has_area())
+	stage.size = Vector2i(1920,1080)
+	stage.size_2d_override = Vector2i(1564,880)
+	town.size = Vector2(1564,880)
+	town.layout()
+	await frames(12)
+	check("Wide console shows clickable crew",(await area("crew:0")).has_area() and (await area("crew:1")).has_area())
+	var long_line = "A long scheduled task that cannot fit in this narrow column"
+	var shortened = town.ellipsize(long_line,town.mono,town.fs(12),120)
+	check("Long schedule text ends at a word with an ellipsis",shortened.ends_with("…") and not shortened.ends_with(" …") and town.mono.get_string_size(shortened,HORIZONTAL_ALIGNMENT_LEFT,-1,town.fs(12)).x<=120)
 	var quests = await area("key:%d" % KEY_Q)
 	var memory = await area("key:%d" % KEY_M)
 	check("Console commands share a vertical column",quests.has_area() and memory.has_area() and absf(quests.position.x-memory.position.x)<1 and quests.position.y<memory.position.y)

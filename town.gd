@@ -344,6 +344,22 @@ func dot(p,r,c):
 func label(x,y,value,fs=15,c=INK,font=null,width=-1):
 	ui.draw_string(font if font!=null else sans,Vector2(x,y),str(value),HORIZONTAL_ALIGNMENT_LEFT,width,fs,Color(c))
 
+func ellipsize(value,font,points,width):
+	var text = str(value)
+	if font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x<=width: return text
+	var suffix = "…"
+	if font.get_string_size(suffix,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x>width: return ""
+	var low = 0
+	var high = text.length()
+	while low<high:
+		var mid = ceili((low+high)/2.0)
+		if font.get_string_size(text.left(mid)+suffix,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x<=width: low = mid
+		else: high = mid-1
+	var clipped = text.left(low).strip_edges()
+	var last_space = clipped.rfind(" ")
+	if low<text.length() and low>0 and text[low]!=" " and last_space>0: clipped = clipped.left(last_space)
+	return clipped.strip_edges()+suffix
+
 func tag(r,id):
 	hits.append([r,id])
 
@@ -583,13 +599,13 @@ func screen_overlay():
 		chip(Rect2(r.position.x+118,by,110,34),"Steer" if starnet.run_active(id) else "Task","key:%d" % KEY_T)
 		chip(Rect2(r.position.x+236,by,110,34),"Tools  ·  Tab","desk_tools",desk_tools_open)
 		var scale = r.size.x/640.0
-		var cancel = Rect2(r.position.x+175*scale,r.position.y+171*scale,120,30)
+		var cancel = Rect2(r.position.x+110*scale,r.position.y+171*scale,120,30)
 		panel(cancel,"322319" if hover=="key:%d" % KEY_C else "1c2022",6,"ffc65e")
 		label(cancel.position.x+15,cancel.position.y+20,"Cancel task",fs(13),"ffe2a8",bold)
 		tag(cancel,"key:%d" % KEY_C)
 		if desk_tools_open:
 			var tools = [key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G)]
-			var pop = Rect2(r.position.x+236,r.position.y+60,190,tools.size()*32+5)
+			var pop = Rect2(r.position.x+236,by-tools.size()*32-10,190,tools.size()*32+5)
 			panel(pop,"10242d",8,"5ef2ff")
 			for i in tools.size(): command_row(Rect2(pop.position.x+5,pop.position.y+4+i*32,pop.size.x-10,29),tools[i][0],int(tools[i][1].substr(4)))
 
@@ -952,11 +968,15 @@ func orch_overlay():
 	var column_w = 228.0
 	var command_x = r.position.x+24
 	var command_y = y-12
-	var row_step = minf(26.0,(r.end.y-command_y-22)/24.0)
+	var section_gap = float(fs(12))
+	var row_step = minf(26.0,(r.end.y-command_y-22-3*section_gap)/24.0)
 	panel(Rect2(command_x,command_y,column_w,r.end.y-command_y-16),"0a161d",8,"24434f")
 	var at = command_y+4
+	var first_section = true
 	for row in orch_buttons():
 		if row[0]!="":
+			if not first_section: at += section_gap
+			first_section = false
 			label(command_x+10,at+fs(11)+2,row[0].to_upper(),fs(11),"d9c27a",mono)
 			tag(Rect2(command_x+5,at,column_w-10,row_step),"console_tab:"+row[0])
 			at += row_step
@@ -1029,7 +1049,8 @@ func orch_overlay():
 			if hover=="sched:%d" % i: panel(row,"16303b",4)
 			tag(row,"sched:%d" % i)
 			var selected_prefix = "› " if i==selected_row else "  "
-			label(main_x,row.position.y+fs(12)+2,selected_prefix+sched[i].line,fs(12),"f2e2a8" if i==selected_row else "bfe9f5",mono,main_w)
+			var text = ellipsize(selected_prefix+sched[i].line,mono,fs(12),main_w)
+			label(main_x,row.position.y+fs(12)+2,text,fs(12),"f2e2a8" if i==selected_row else "bfe9f5",mono,main_w)
 		if starnet.routine_edit_note!="":
 			label(main_x,r.end.y-10,starnet.routine_edit_note,fs(12),"bfe9f5",mono,main_w)
 	task_edit.position = Vector2(r.position.x,r.end.y+8)
