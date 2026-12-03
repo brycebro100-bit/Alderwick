@@ -941,7 +941,7 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 	var complete = func(result):
 		if not result is Dictionary or not result.get("ok",false):
 			w.log_event("Could not save a restore point for %s before this run." % name_of(resident_id))
-		if runner.status!="cancelled": runner.start(cfg,system,prompt,tb)
+		if runner.status!="cancelled": runner.start(cfg,system,rec.prompt,tb)
 		stream.ready = true
 	if not checkpoint_async(resident_id,store.capture.bind(workspace,rec.runId),complete,store):
 		return "Could not start saving this resident's work files."
