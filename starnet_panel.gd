@@ -3,6 +3,7 @@ extends PanelContainer
 ## StarNet's ready tasks with the resident you pick. Everything is clickable; Esc or Close returns to walking.
 
 const Catalog = preload("res://starnet_catalog.gd")
+var recruiter = preload("res://recruiter.gd").new()   # who to hire next, from what the player asks for
 var town
 var kind = "classes"      # "classes" (Recruit) or "recipes"
 var group = ""
@@ -20,6 +21,8 @@ var status = Label.new()
 var fields = {}           # recipe param key -> LineEdit
 var runner = OptionButton.new()
 var name_edit = LineEdit.new()
+var suggestion = PanelContainer.new()   # the "Recommended" card above the class grid
+var suggested = {}        # recruiter.for_town(): class_id, reason, row
 
 func _ready():
 	hide()
@@ -68,6 +71,7 @@ func _ready():
 	body.add_child(right)
 	list_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(list_view)
+	list_view.add_child(suggestion)
 	search.placeholder_text = "Search"
 	search.clear_button_enabled = true
 	search.text_changed.connect(func(_t): fill_grid())
@@ -139,7 +143,9 @@ func refresh():
 	groups_box.add_child(hint)
 	list_view.visible = picked.is_empty()
 	detail_scroll.visible = not picked.is_empty()
-	if picked.is_empty(): fill_grid()
+	if picked.is_empty():
+		fill_suggestion()
+		fill_grid()
 	else: fill_detail()
 	status.text = notice
 	status.visible = notice!=""
@@ -167,15 +173,64 @@ func fill_grid():
 			refresh())
 		grid.add_child(card)
 
-func text(value,points=16,color="d7e6ea",font=null):
+func label(value,points=16,color="d7e6ea",font=null):
 	var l = Label.new()
 	l.text = value
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size",points)
 	l.add_theme_color_override("font_color",Color(color))
 	if font: l.add_theme_font_override("font",font)
+	return l
+
+func text(value,points=16,color="d7e6ea",font=null):
+	var l = label(value,points,color,font)
 	detail.add_child(l)
 	return l
+
+## The "Recommended" card: the class to hire next and the real counts behind it, with Hire, details and Not now.
+## Hidden until the player has asked for enough of one kind of work that nobody on the crew covers.
+func fill_suggestion():
+	for child in suggestion.get_children(): child.queue_free()
+	suggested = {}
+	if kind=="classes" and town.w.agents.size()<town.w.hall.MAX_DESKS:
+		suggested = recruiter.for_town(town.starnet,town.w.NAMES.slice(0,town.w.agents.size()))
+	suggestion.visible = not suggested.is_empty()
+	if suggested.is_empty(): return
+	var row = suggested.row
+	var accent = Color(row.get("accent","#7aebe1"))
+	var frame = box("17343f","2d5a68",10,14)
+	frame.border_width_left = 5
+	frame.border_color = accent
+	suggestion.add_theme_stylebox_override("panel",frame)
+	var column = VBoxContainer.new()
+	column.add_theme_constant_override("separation",6)
+	suggestion.add_child(column)
+	column.add_child(label("Recommended for you",13,accent.to_html(false)))
+	column.add_child(label("%s  %s  ·  %s" % [row.emoji,row.name,row.tagline],20,"eaf9ff",town.bold))
+	column.add_child(label(suggested.reason,15))
+	var buttons = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation",8)
+	column.add_child(buttons)
+	for b in [["Hire %s" % row.name,hire_suggested],["See details",show_suggested],["Not now",dismiss_suggestion]]:
+		var button = Button.new()
+		button.text = b[0]
+		button.pressed.connect(b[1])
+		buttons.add_child(button)
+
+func hire_suggested():
+	picked = suggested.row
+	name_edit.text = ""
+	recruit()
+
+func show_suggested():
+	picked = suggested.row
+	notice = ""
+	refresh()
+
+func dismiss_suggestion():
+	recruiter.dismiss(suggested.class_id)
+	notice = "Okay, %s will not be suggested for a week." % suggested.row.name
+	refresh()
 
 func fill_detail():
 	for child in detail.get_children():
