@@ -5,6 +5,7 @@ extends PanelContainer
 ## The header shows how full the model's context window is for this conversation; hover it or click it for the
 ## token count.
 
+const MenuTheme = preload("res://menu_theme.gd")
 var town
 var recipient = -1
 var draft = {}
@@ -49,15 +50,9 @@ func _ready():
 	offset_top = 20
 	offset_bottom = -20
 	add_theme_stylebox_override("panel",style("0d1f27fb","43727b",14,16))
-	var palette = Theme.new()
-	palette.default_font = town.sans
-	palette.default_font_size = 16
-	for kind in ["Button","LineEdit"]:
-		for state in ["normal","hover","pressed","focus","disabled"]:
-			var s = style("1c3842" if state in ["normal","disabled"] else "294d55","3f626b" if state in ["normal","disabled"] else "83dbcf",7,8)
-			if state=="focus": s.draw_center = false
-			palette.set_stylebox(state,kind,s)
-	theme = palette
+	theme = MenuTheme.make(town.sans)
+	visibility_changed.connect(func():
+		if visible: MenuTheme.fade_in(self))
 	var body = HBoxContainer.new()
 	body.add_theme_constant_override("separation",14)
 	add_child(body)
@@ -103,11 +98,14 @@ func _ready():
 	who_detail.add_theme_color_override("font_color",Color("8fb0b8"))
 	who_detail.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	names.add_child(who_detail)
+	var meta = HBoxContainer.new()
+	meta.add_theme_constant_override("separation",12)
 	who_growth.add_theme_font_override("font",town.mono)
 	who_growth.add_theme_font_size_override("font_size",12)
 	who_growth.add_theme_color_override("font_color",Color("ffd88a"))
 	who_growth.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	names.add_child(who_growth)
+	who_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meta.add_child(who_growth)
 	gauge.flat = true
 	gauge.custom_minimum_size = Vector2(150,34)
 	gauge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -117,7 +115,6 @@ func _ready():
 	gauge.pressed.connect(func():
 		gauge_detail = not gauge_detail
 		show_gauge())
-	header.add_child(gauge)
 	gauge_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gauge_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	gauge_bar.offset_top = -7
@@ -125,17 +122,23 @@ func _ready():
 	gauge_bar.draw.connect(draw_gauge)
 	gauge.add_child(gauge_bar)
 	stop.text = "Stop"
+	stop.theme_type_variation = "DangerButton"
+	stop.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	stop.pressed.connect(func(): town.starnet.cancel_run(recipient))
 	header.add_child(stop)
 	var minimize = Button.new()
 	minimize.text = "Minimize"
+	minimize.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	minimize.pressed.connect(func(): town.minimize_panel("chat","chat"))
 	header.add_child(minimize)
 	visibility_changed.connect(func(): minimize.visible = town.explorer.mode!=town.explorer.View.ATLAS)
 	var close = Button.new()
-	close.text = "Close"
+	close.text = "Close  ·  Esc"
+	close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	close.pressed.connect(dismiss)
 	header.add_child(close)
+	column.add_child(meta)
+	meta.add_child(gauge)
 	transcript.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	transcript.scroll_following = true
 	transcript.selection_enabled = true
@@ -159,9 +162,11 @@ func _ready():
 	var card_row = HBoxContainer.new()
 	card_box.add_child(card_row)
 	allow.text = "Allow once"
+	allow.theme_type_variation = "PrimaryButton"
 	allow.pressed.connect(func(): answer("once"))
 	card_row.add_child(allow)
 	deny.text = "Deny"
+	deny.theme_type_variation = "DangerButton"
 	deny.pressed.connect(func(): answer("deny"))
 	card_row.add_child(deny)
 	inspect.text = "Review at desk"
@@ -177,6 +182,7 @@ func _ready():
 	composer.text_changed.connect(func(_value): update_send())
 	row.add_child(composer)
 	send.text = "Send"
+	send.theme_type_variation = "PrimaryButton"
 	send.pressed.connect(func(): submit(composer.text))
 	row.add_child(send)
 
@@ -306,7 +312,7 @@ func refresh():
 	who_label.text = sn.name_of(recipient)
 	var c = sn.classes.class_of(town.w.NAMES[recipient]) if recipient>=0 else {}
 	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])
-	who_detail.add_theme_color_override("font_color",Color(state[1]))
+	who_detail.add_theme_color_override("font_color",Color("8fb0bd" if state[0]=="idle" else state[1]))
 	who_growth.text = sn.growth.line(sn.name_of(recipient))
 	stop.visible = busy
 	card.visible = pending!=null
