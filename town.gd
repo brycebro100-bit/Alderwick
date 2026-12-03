@@ -1249,7 +1249,7 @@ func _input(e):
 		var night_reason = starnet.night_shift.reason(int(Time.get_unix_time_from_system()),previous)
 		if starnet.night_shift.activity(starnet,int(Time.get_unix_time_from_system())):
 			away_since = previous*1000.0
-			night_away_reason = night_reason if night_reason!="" else "No eligible job was started. Look in Features to check night shift. "
+			night_away_reason = (night_reason if night_reason!="" else "No eligible job was started. Look in Features to check night shift.") if starnet.night_shift.state.on else ""
 			screens.briefing.greet.call_deferred()
 	if not menu or menu.choices.visible: return
 	# From the top of the screen down: the first layer that takes the event ends it.
