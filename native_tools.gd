@@ -296,6 +296,12 @@ func safe_path(rel):
 	var base = root.path_join("files").simplify_path()
 	var full = base.path_join(r).simplify_path()
 	if full!=base and not full.begins_with(base+"/"): return ""
+	var parent = root
+	for component in full.trim_prefix(root+"/").split("/",false):
+		var directory = DirAccess.open(parent)
+		if directory==null: break  # The rest is a new path.
+		if directory.is_link(component): return ""
+		parent = parent.path_join(component)
 	return full
 
 ## The work-folder path in args.path, or "" when it is missing or outside the folder.

@@ -42,10 +42,16 @@ static func make(root="user://",label="town"):
 	if zip.open(path+".tmp")!=OK: return ""
 	var good = true
 	for entry in present(root):
-		var bytes = FileAccess.get_file_as_bytes(root.path_join(entry))
-		if bytes.size()>MAX_FILE: good = false
-		good = good and zip.start_file(entry)==OK and zip.write_file(bytes)==OK and zip.close_file()==OK
-	zip.close()
+		var file = FileAccess.open(root.path_join(entry),FileAccess.READ)
+		if file==null or file.get_length()>MAX_FILE:
+			good = false
+			break
+		var length = file.get_length()
+		var bytes = file.get_buffer(length)
+		if bytes.size()!=length or zip.start_file(entry)!=OK or zip.write_file(bytes)!=OK or zip.close_file()!=OK:
+			good = false
+			break
+	good = zip.close()==OK and good
 	if not good or DirAccess.rename_absolute(path+".tmp",path)!=OK:
 		DirAccess.remove_absolute(path+".tmp")
 		return ""
@@ -77,19 +83,51 @@ static func apply_pending(root="user://"):
 		contents[entry] = bytes
 	zip.close()
 	if contents.is_empty(): return "That backup is empty. Nothing was changed."
-	if not present(root).is_empty() and make(root,"before-restore")=="": return "The current town could not be copied aside. Nothing was changed."
-	var written = []
+	var safety_copy = ""
+	if not present(root).is_empty():
+		safety_copy = make(root,"before-restore")
+		if safety_copy=="": return "The current town could not be copied aside. Nothing was changed."
+	var suffix = ".restore-"+Crypto.new().generate_random_bytes(16).hex_encode()
+	var staged = []
 	for entry in contents:
 		var path = root.path_join(entry)
-		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-		var file = FileAccess.open(path+".restore",FileAccess.WRITE)
-		if file: file.store_buffer(contents[entry])
-		if file==null or file.get_error()!=OK:
-			for done in written: DirAccess.remove_absolute(done+".restore")
+		staged.append(path)
+		if not stage_file(path+suffix,contents[entry]):
+			remove_staged(staged,suffix)
 			return "The backup could not be written. Nothing was changed."
-		file.close()
-		written.append(path)
-	for path in written:
-		if DirAccess.rename_absolute(path+".restore",path)!=OK:
-			return "The restore stopped part way. The earlier town is in the newest before-restore backup."
-	return "Restored %d files from %s. The earlier town was saved as a before-restore backup." % [written.size(),name]
+
+	var installed = []
+	for path in staged:
+		if DirAccess.dir_exists_absolute(path): break
+		# Keep the live file in place until its staged replacement is ready.
+		if FileAccess.file_exists(path) and DirAccess.copy_absolute(path,path+suffix+".old")!=OK: break
+		if DirAccess.rename_absolute(path+suffix,path)!=OK: break
+		installed.append(path)
+
+	if installed.size()!=staged.size():
+		var recovered = true
+		for path in installed:
+			var previous = path+suffix+".old"
+			var error = DirAccess.rename_absolute(previous,path) if FileAccess.file_exists(previous) else DirAccess.remove_absolute(path)
+			if error!=OK: recovered = false
+		remove_staged(staged,suffix)
+		# Preserve recovery copies if the filesystem refused a rollback.
+		if recovered:
+			remove_staged(staged,suffix+".old")
+			return "Restore cancelled. The earlier town files were preserved."
+		return "Restore interrupted. Some files could not be rolled back."+(" Recovery backup: "+safety_copy if safety_copy!="" else "")
+
+	remove_staged(staged,suffix+".old")
+	var message = "Restored %d files from %s." % [installed.size(),name]
+	return message+(" Recovery backup: "+safety_copy if safety_copy!="" else "")
+
+static func stage_file(path,bytes):
+	if DirAccess.make_dir_recursive_absolute(path.get_base_dir())!=OK: return false
+	var file = FileAccess.open(path,FileAccess.WRITE)
+	if file==null or not file.store_buffer(bytes): return false
+	file.flush()
+	return file.get_error()==OK
+
+static func remove_staged(paths,suffix):
+	for path in paths:
+		if FileAccess.file_exists(path+suffix): DirAccess.remove_absolute(path+suffix)

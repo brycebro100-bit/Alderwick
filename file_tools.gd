@@ -20,7 +20,10 @@ static func run(tools,name,args):
 			if d==null: return "No folder called '%s'." % args.get("path",".")
 			var out = []
 			for sub in d.get_directories(): out.append(sub+"/")
-			for f in d.get_files(): out.append("%s  (%d bytes)" % [f,FileAccess.get_file_as_bytes(dir.path_join(f)).size()])
+			for f in d.get_files():
+				if d.is_link(f): continue
+				var file = FileAccess.open(dir.path_join(f),FileAccess.READ)
+				out.append("%s  (%d bytes)" % [f,file.get_length()] if file else f+"  (unreadable)")
 			return "\n".join(out) if not out.is_empty() else "The folder is empty."
 		"read_file":
 			var p = tools.path_arg(args)
@@ -31,9 +34,10 @@ static func run(tools,name,args):
 				var read = Documents.read(p,document,MAX_READ)
 				if read.has("error"): return read.error
 				return "Text of files/%s. Formatting, pictures and formulas are left out.\n\n%s%s" % [args.path,read.text.left(MAX_READ),"\n[... truncated]" if read.text.length()>MAX_READ else ""]
-			var bytes = FileAccess.get_file_as_bytes(p)
-			var text = bytes.slice(0,MAX_READ).get_string_from_utf8()
-			return text+("\n[... truncated at 64 KB]" if bytes.size()>MAX_READ else "")
+			var file = FileAccess.open(p,FileAccess.READ)
+			if file==null: return "Could not read that file."
+			var text = file.get_buffer(mini(file.get_length(),MAX_READ)).get_string_from_utf8()
+			return text+("\n[... truncated at 64 KB]" if file.get_length()>MAX_READ else "")
 		"analyze_image":
 			var p = tools.path_arg(args)
 			if p=="": return "That path is outside your work folder."
@@ -136,11 +140,6 @@ static func search(tools,args):
 	var start = tools.safe_path(args.get("path","."))
 	if start=="": return "That path is outside your work folder."
 	var base = tools.safe_path(".")
-	var parent = base
-	for component in start.trim_prefix(base).split("/",false):
-		var ancestor = DirAccess.open(parent)
-		if ancestor==null or ancestor.is_link(component): return "That search folder is unavailable."
-		parent = parent.path_join(component)
 	if fold: query = query.to_lower()
 	var folders = [[start,0]]
 	var hits = []
@@ -149,13 +148,21 @@ static func search(tools,args):
 	var partial = false
 	# An expensive expression must not freeze the game.
 	var deadline = Time.get_ticks_msec()+1500
-	while not folders.is_empty() and not partial:
+	var visited = 0
+	while not folders.is_empty():
+		if files>=SEARCH_FILES or hits.size()>=SEARCH_HITS or Time.get_ticks_msec()>deadline:
+			partial = true
+			break
+		visited += 1
 		var next = folders.pop_front()
 		var directory = DirAccess.open(next[0])
 		if directory==null: continue
 		for sub in directory.get_directories():
-			if next[1]<SEARCH_DEPTH and not directory.is_link(next[0].path_join(sub)): folders.append([next[0].path_join(sub),next[1]+1])
-			else: partial = true
+			if directory.is_link(sub): continue
+			if next[1]>=SEARCH_DEPTH or visited+folders.size()>=SEARCH_FILES:
+				partial = true
+				break
+			folders.append([next[0].path_join(sub),next[1]+1])
 		for name in directory.get_files():
 			files += 1
 			if files>SEARCH_FILES or hits.size()>=SEARCH_HITS:
