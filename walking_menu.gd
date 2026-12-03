@@ -1,99 +1,91 @@
 extends RefCounted
+## The Town menu: a small launcher in the corner that opens one grouped panel. Groups sit in a rail on the left;
+## the chosen group's actions are one tidy list on the right, with the key that does the same thing as a keycap.
 
+const FieldHud = preload("res://field_hud.gd")
 const GROUPS = {
-	"Explore": [["Home","work_home"],["Town map","map"],["Town chat","chat"],["Change camera","camera"],["Return home","home"],["Field post","post"],["Help","help"]],
-	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Chat","chat"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
+	"Explore": [["Town map","map"],["Town chat","chat"],["Home screen","work_home"],["Change camera","camera"],["Return to ward","home"],["Field post","post"],["Help","help"]],
+	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
 	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
 	"Connect": [["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
-	"Settings": [],
-	"System": [["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
+	"System": [["Settings","settings"],["AI connection","ai"],["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
 }
+## The key that does the same thing, shown on the row.
+const HINTS = {"map":"M","chat":"C","home":"H","post":"R","help":"F1","console":"O","pause":"Esc"}
+const WIDTH = 440
+const RAIL = 128
+const ROW = 34
 
-var expanded = true
+var expanded = false
 var group = "Explore"
-var settings_tab = 0
 ## The resident chat and desk buttons go to: the one you stand next to.
 func contact(t):
 	return t.explorer.nearest_agent
 
 func draw(t):
-	var width = 320
-	var x = t.size.x-width-22
 	var y = 22
-	var header = Rect2(x,y,width if expanded else 162,44)
-	if not expanded: header.position.x = t.size.x-header.size.x-22
-	if expanded:
-		var extra = 0
-		if group=="Settings":
-			var category = t.menu.SETTING_GROUPS[settings_tab]
-			extra = 104+(category[2]-category[1])*38
-		elif GROUPS.has(group):
-			extra = ceili(GROUPS[group].size()/2.0)*35+3+(60 if group=="Explore" else 0)
-		var surface = Rect2(x-6,y-6,width+12,60+GROUPS.size()*37+extra)
-		t.panel(surface,"0d2029f5",10,"385760")
-		t.tag(surface,"nav:background")
-	t.panel(header,"112c35f5",7,"447079")
-	t.label(header.position.x+16,y+29,"Town menu",t.fs(19),t.INK,t.serif)
-	t.label(header.end.x-32,y+29,"−" if expanded else "+",20,"82e3d5",t.bold)
-	t.tag(header,"nav:fold")
-	if not expanded: return
-	y += 48
+	if not expanded:
+		var launcher = Rect2(t.size.x-170-22,y,170,40)
+		var on = t.hover=="nav:fold"
+		t.panel(launcher,"1d3a46f2" if on else "0c1a22ee",9,"5ef2ff" if on else "45707b")
+		t.label(launcher.position.x+18,y+27,"Town menu",t.fs(16),"f2fbff",t.bold)
+		t.label(launcher.end.x-32,y+27,"▾",t.fs(15),"5ef2ff",t.bold)
+		t.tag(launcher,"nav:fold")
+		return
+	var rows = 0
+	for section in GROUPS: rows = maxi(rows,GROUPS[section].size())
+	var x = t.size.x-WIDTH-22
+	var surface = Rect2(x,y,WIDTH,68+maxi(rows*ROW,GROUPS["Explore"].size()*ROW+66)+20)
+	t.panel(surface,"0c1a22f7",12,"3d6d7a")
+	t.tag(surface,"nav:background")
+	t.label(x+22,y+36,"Town menu",t.fs(22),"eaf9ff",t.serif)
+	var close = Rect2(surface.end.x-48,y+9,36,36)
+	t.panel(close,"1d3a46" if t.hover=="nav:fold" else "112530",8,"5ef2ff" if t.hover=="nav:fold" else "2d5a68")
+	t.label(close.position.x+13,close.position.y+25,"×",t.fs(20),"f2fbff",t.bold)
+	t.tag(close,"nav:fold")
+	t.line(Vector2(x+14,y+56),Vector2(surface.end.x-14,y+56),"24434f")
+	var ry = y+68
 	for section in GROUPS:
+		var r = Rect2(x+12,ry,RAIL-8,38)
 		var active = section==group
-		var r = Rect2(x,y,width,34)
 		var id = "nav:section:"+section
-		t.panel(r,"23454e" if active or t.hover==id else "10252ef2",5,"45656f")
-		t.label(x+14,y+23,section,t.fs(15),t.INK,t.bold)
-		t.label(r.end.x-28,y+24,"−" if active else "+",17,"84d8ce",t.bold)
+		if active or t.hover==id: t.panel(r,"163744f2",8)
+		if active: t.panel(Rect2(r.position.x,r.position.y+8,3,r.size.y-16),"5ef2ff",2)
+		t.label(r.position.x+16,r.position.y+26,section,t.fs(16),"f2fbff" if active or t.hover==id else "b4d0da",t.bold)
 		t.tag(r,id)
-		y += 37
-		if active: y = content(t,x,y,width)
+		ry += 42
+	t.line(Vector2(x+RAIL+10,y+68),Vector2(x+RAIL+10,surface.end.y-16),"24434f")
+	content(t,x+RAIL+22,y+68,WIDTH-RAIL-34)
 
 func content(t,x,y,width):
-	if group=="Settings":
-		for i in t.menu.SETTING_GROUPS.size():
-			var r = Rect2(x+(i%2)*(width/2),y+floori(i/2.0)*32,width/2-3,29)
-			t.chip(r,t.menu.SETTING_GROUPS[i][0],"nav:settings:%d" % i,i==settings_tab)
-		y += 66
-		var category = t.menu.SETTING_GROUPS[settings_tab]
-		for i in range(category[1],category[2]):
-			var row = t.menu.ROWS[i]
-			t.panel(Rect2(x,y,width,36),"10252ef5",4)
-			t.label(x+8,y+23,row[1],t.fs(13),t.INK,t.sans,130)
-			var value = t.menu.setting_value(row)
-			var key = row[0]
-			if row[2]=="list":
-				t.chip(Rect2(x+141,y+2,width-148,31),value+"  ▾","nav:choose:"+key)
-			else:
-				t.chip(Rect2(x+141,y+2,36,31),"−","nav:less:"+key)
-				t.label(x+188,y+23,value,t.fs(14),t.INK,t.bold)
-				t.chip(Rect2(x+width-44,y+2,36,31),"+","nav:more:"+key)
-			y += 38
-		t.chip(Rect2(x,y,width,32),"AI connection & budget","nav:action:ai")
-		return y+38
 	var actions = GROUPS[group]
 	for i in actions.size():
-		var r = Rect2(x+(i%2)*(width/2),y+floori(i/2.0)*35,width/2-3,32)
-		t.chip(r,actions[i][0],"nav:action:"+actions[i][1])
-	y += ceili(actions.size()/2.0)*35+3
-	if group=="Explore":
-		t.panel(Rect2(x,y,width,57),"10252ef2",5)
-		t.label(x+10,y+18,"Hold to move",t.fs(12),t.MUTED,t.sans)
-		for i in 3:
-			t.chip(Rect2(x+5+i*104,y+23,101,30),["Turn left","Walk","Turn right"][i],"nav:move:"+["left","walk","right"][i])
-		y += 60
-	return y
+		var r = Rect2(x,y+i*ROW,width,ROW-2)
+		var id = "nav:action:"+actions[i][1]
+		var on = t.hover==id
+		if on:
+			t.panel(r,"163744f2",7)
+			t.panel(Rect2(r.position.x,r.position.y+7,3,r.size.y-14),"5ef2ff",2)
+		t.label(r.position.x+14,r.position.y+23,actions[i][0],t.fs(15),"f2fbff" if on else "d5e9f0",t.sans,width-70)
+		if HINTS.has(actions[i][1]): FieldHud.keycap(t,r.end.x-8,r.get_center().y,HINTS[actions[i][1]])
+		t.tag(r,id)
+	if group!="Explore": return
+	# Mouse-only walking: hold one of these to move.
+	var base = y+actions.size()*ROW+8
+	t.label(x,base+14,"HOLD TO MOVE",t.fs(11),"7aebe1",t.mono)
+	var names = ["Turn left","Walk","Turn right"]
+	var gap = 6.0
+	var each = (width-2*gap)/3
+	for i in 3:
+		t.chip(Rect2(x+i*(each+gap),base+22,each,32),names[i],"nav:move:"+["left","walk","right"][i])
 
 func activate(t,id):
 	var value = id.get_slice(":",2)
 	match id.get_slice(":",1):
 		"move": t.explorer.mouse_travel = value
 		"fold": expanded = not expanded
-		"section": group = "" if group==value else value
-		"settings": settings_tab = int(value)
-		"choose": t.menu.choose_setting(value)
-		"less": t.menu.change(value,-1)
-		"more": t.menu.change(value,1)
+		"section": group = value
+		"idle": FieldHud.idle_open = not FieldHud.idle_open
 		"action": open_action(t,value)
 	t.ui.queue_redraw()
 
@@ -133,6 +125,9 @@ func open_action(t,id):
 			t.w.save_game()
 			t.menu.say("Game saved")
 		"pause": t.menu.open("pause")
+		"settings":
+			t.menu.back_to = "close"
+			t.menu.open("settings")
 		"ai":
 			t.menu.back_to = "close"
 			t.menu.open("settings")

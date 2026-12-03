@@ -1,6 +1,18 @@
 extends RefCounted
 ## Walking view, factory toolbar, progress panel and crew rail.
 
+const MUTED = "8fb0bd"   # the dimmest text on these dark panels
+static var idle_open = false   # the crew rail lists idle residents one by one
+
+## A small key label with its right edge at x. Returns its width.
+static func keycap(t,x,cy,label):
+	var points = t.fs(11)
+	var wide = maxf(24.0,t.bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+14)
+	var r = Rect2(x-wide,cy-11,wide,22)
+	t.panel(r,"142a34",5,"46727e")
+	t.label(r.position.x+7,cy+points*0.36,label,points,"c8e2ea",t.bold)
+	return wide
+
 static func field_button(t,r,title,id):
 	t.panel(r,"0c1a22e6" if t.hover!=id else "1d3a46",5,"2d5a68" if t.hover!=id else "5ef2ff")
 	t.label(r.position.x+12,r.position.y+22,title,14,"eaf9ff",t.bold)
@@ -63,7 +75,7 @@ static func field_progress(t):
 	var task = "Crew idle"
 	var detail = ""
 	var who = activity_target(t)
-	var state = ["idle",t.MUTED]
+	var state = ["idle",MUTED]
 	if who!=null:
 		state = t.crew_state(who)
 		task = t.starnet.name_of(who)+" · "+str(state[0]).capitalize()
@@ -88,7 +100,7 @@ static func field_progress(t):
 	t.label(x+228,y+23,"−",18,"7aebe1",t.bold)
 	t.tag(header_box,"progress")
 	t.label(x+15,y+46,title,16,t.INK,t.bold,173)
-	t.label(x+196,y+45,("%d/%d" % [done,total]) if total else "Open",13,t.MUTED,t.mono)
+	t.label(x+196,y+45,("%d/%d" % [done,total]) if total else "Open",13,MUTED,t.mono)
 	t.rect(Rect2(x+15,y+56,227,4),"29444d")
 	if total and done: t.rect(Rect2(x+15,y+56,227.0*done/total,4),"7aebe1")
 	if who!=null:
@@ -98,7 +110,7 @@ static func field_progress(t):
 		t.tag(row,target)
 		t.label(x+231,y+84,"›",18,"7aebe1",t.bold)
 	t.label(x+15,y+84,task,t.fs(14),state[1],t.sans,209)
-	if detail!="": t.label(x+15,y+106,detail,13,t.MUTED,t.sans,227)
+	if detail!="": t.label(x+15,y+106,detail,13,MUTED,t.sans,227)
 
 ## StarNet's CREW rail: the Orchestrator and every resident, who is working, on what, for how long, and who needs you.
 ## A row opens their chat; Recruit opens the class list.
@@ -112,11 +124,66 @@ static func crew_order(t):
 ## A small "Lv N" badge after a crew member's name; clicking it opens their run history, where growth is explained.
 static func level_badge(t,x,y,resident_name,target):
 	var text = t.starnet.growth.badge(resident_name)
-	var wide = t.mono.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(10)).x+10
-	var r = Rect2(x,y,wide,17)
-	t.panel(r,"4a3d14" if t.hover==target else "2a2410",4,"d6a640")
+	var wide = t.mono.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x+12
+	var r = Rect2(x,y,wide,18)
+	t.panel(r,"4a3d14" if t.hover==target else "2f2810",4,"d6a640")
 	t.tag(r,target)
-	t.label(x+5,y+13,text,t.fs(10),"ffd88a",t.mono)
+	t.label(x+6,y+14,text,t.fs(11),"ffe2a8",t.mono)
+
+## What a resident does, in a few words: their class, or their desk role.
+static func class_line(t,i):
+	if i<0: return "Leads the crew"
+	var c = t.starnet.classes.class_of(t.w.NAMES[i])
+	return c.name if not c.is_empty() else t.w.ROLES[i%6]
+
+static func rail_card_height(t,i):
+	return 76 if t.starnet.runs.get(i,{}).get("consent")!=null else 46
+
+## One working, waiting or failed resident (and the Orchestrator): state, time and task, with Allow / Deny when they ask.
+static func rail_card(t,x,y,width,i,pulse):
+	var state = t.crew_state(i)
+	var rec = t.starnet.runs.get(i,{})
+	var ask = rec.get("consent")
+	var r = Rect2(x,y,width,rail_card_height(t,i)-4)
+	var target = "crewrow:%d" % i
+	t.panel(r,"203f49" if t.hover==target else "0c1a22e6",6,"d6a640" if state[0]=="needs you" else "2f5560")
+	t.tag(r,target)
+	var live = state[0]=="working"
+	var tint = MUTED if state[0]=="idle" else state[1]
+	t.dot(Vector2(x+13,y+15),(3.5+1.8*pulse) if live else 4.5,tint)
+	var title = t.starnet.name_of(i)
+	var word = "needs your OK" if state[0]=="needs you" else state[0]
+	var ww = t.mono.get_string_size(word,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x
+	t.label(x+width-ww-10,y+19,word,t.fs(11),tint,t.mono)
+	var name_room = minf(120,width-ww-96)   # the name, then its level badge, then the state word
+	t.label(x+26,y+20,title,t.fs(14),t.INK,t.bold,name_room)
+	level_badge(t,x+32+minf(name_room,t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),y+5,title,"crewlevel:%d" % i)
+	var line = ""
+	if live or ask!=null:
+		var seconds = int((Time.get_ticks_msec()-int(rec.get("t0",Time.get_ticks_msec())))/1000.0)
+		line = "%d:%02d  ·  %s" % [seconds/60,seconds%60,str(rec.get("step","")) if rec.get("step","")!="" else str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")]
+	elif state[0] in ["done","failed"]: line = state[0].capitalize()+"  ·  "+str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")
+	else: line = class_line(t,i)
+	t.label(x+26,y+38,line,t.fs(12),"b4d0da",t.sans,width-36)
+	if ask==null: return
+	if not t.rail_asks.has(i) or not is_same(t.rail_asks[i][0],ask): t.rail_asks[i] = [ask,Time.get_ticks_msec()]
+	if ask.get("tool")=="brief.ask": t.chip(Rect2(x+26,y+46,76,22),"Answer","railask:%d" % i)
+	else:
+		t.chip(Rect2(x+26,y+46,70,22),"Allow","railallow:%d" % i)
+		t.chip(Rect2(x+102,y+46,64,22),"Deny","raildeny:%d" % i)
+
+## One idle resident on a single line.
+static func rail_line(t,x,y,width,i):
+	var r = Rect2(x,y,width,26)
+	var target = "crewrow:%d" % i
+	if t.hover==target: t.panel(r,"203f49",6)
+	t.dot(Vector2(x+13,y+13),3.5,MUTED)
+	var title = t.starnet.name_of(i)
+	var detail = class_line(t,i)
+	var room = width-110
+	t.label(x+26,y+18,title,t.fs(14),"d5e9f0",t.bold,minf(90,room))
+	t.label(x+width-8-minf(width-118,t.sans.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(12)).x),y+18,detail,t.fs(12),MUTED,t.sans,width-118)
+	t.tag(r,target)
 
 static func field_crew(t,top,limit):
 	var x = 23
@@ -131,61 +198,54 @@ static func field_crew(t,top,limit):
 	t.panel(header,"10252ef2",7,"45656f")
 	t.label(x+14,top+22,"CREW",t.fs(12),"7aebe1",t.mono)
 	var summary = ("%d working" % working if working else "all idle")+(" · %d need you" % asking if asking else "")
-	t.label(x+56,top+22,summary,t.fs(12),"ffc65e" if asking else t.MUTED,t.sans,170)
+	t.label(x+60,top+22,summary,t.fs(12),"ffc65e" if asking else "b4d0da",t.sans,166)
 	t.label(x+width-28,top+23,"−" if t.crew_expanded else "+",18,"7aebe1",t.bold)
 	t.tag(header,"crew_fold")
 	if not t.crew_expanded: return
 	var y = top+40
-	var row_h = 46
+	var bottom = limit-40   # room for the recruit button
 	var order = crew_order(t)
-	var room = maxi(1,int((limit-y-40)/row_h))
-	var shown = order.slice(0,room)
+	var busy = order.filter(func(i): return i<0 or t.crew_state(i)[0]!="idle")
+	var idle = order.filter(func(i): return not busy.has(i))
 	var pulse = 0.55+0.45*sin(Time.get_ticks_msec()*0.007)
-	for i in shown:
-		var state = t.crew_state(i)
-		var rec = t.starnet.runs.get(i,{})
-		var r = Rect2(x,y,width,row_h-4)
-		var target = "crewrow:%d" % i
-		t.panel(r,"203f49" if t.hover==target else "0c1a22e6",6,"d6a640" if state[0]=="needs you" else "24434f")
-		t.tag(r,target)
-		var live = state[0]=="working"
-		t.dot(Vector2(x+13,y+15),(3.5+1.8*pulse) if live else 4.0,state[1])
-		var title = t.starnet.name_of(i)
-		var word = "needs your OK" if state[0]=="needs you" else state[0]
-		var ww = t.mono.get_string_size(word,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x
-		t.label(x+width-ww-10,y+18,word,t.fs(11),state[1],t.mono)
-		var name_room = minf(120,width-ww-90)   # the name, then its level badge, then the state word
-		t.label(x+26,y+19,title,t.fs(14),t.INK,t.bold,name_room)
-		level_badge(t,x+32+minf(name_room,t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),y+5,title,"crewlevel:%d" % i)
-		var line = ""
-		if live or state[0]=="needs you":
-			var seconds = int((Time.get_ticks_msec()-int(rec.get("t0",Time.get_ticks_msec())))/1000.0)
-			line = "%d:%02d  ·  %s" % [seconds/60,seconds%60,str(rec.get("step","")) if rec.get("step","")!="" else str(rec.get("display_prompt",rec.get("prompt",""))).replace("
-"," ")]
-		elif i<0: line = "Leads the crew"
-		else:
-			var c = t.starnet.classes.class_of(t.w.NAMES[i])
-			line = c.name if not c.is_empty() else t.w.ROLES[i%6]
-			if state[0] in ["done","failed"]: line = state[0].capitalize()+"  ·  "+str(rec.get("display_prompt",rec.get("prompt",""))).replace("
-"," ")
-		var ask = rec.get("consent")
-		if ask!=null:
-			if not t.rail_asks.has(i) or not is_same(t.rail_asks[i][0],ask): t.rail_asks[i] = [ask,Time.get_ticks_msec()]
-			var question = ask.get("tool")=="brief.ask"
-			var bx = x+width-(70 if question else 116)
-			if question: t.chip(Rect2(bx,y+24,62,18),"Answer","railask:%d" % i)
-			else:
-				t.chip(Rect2(bx,y+24,54,18),"Allow","railallow:%d" % i)
-				t.chip(Rect2(bx+58,y+24,50,18),"Deny","raildeny:%d" % i)
-			t.label(x+26,y+36,line,t.fs(12),t.MUTED,t.sans,bx-x-32)
-		else: t.label(x+26,y+36,line,t.fs(12),t.MUTED,t.sans,width-36)
-		y += row_h
-	if order.size()>shown.size():
-		t.label(x+10,y+12,"+%d more in Town chat" % (order.size()-shown.size()),t.fs(12),t.MUTED,t.sans)
-		y += 18
+	var hidden = 0
+	for i in busy:
+		var tall = rail_card_height(t,i)
+		if y+tall>bottom:
+			hidden += 1
+			continue
+		rail_card(t,x,y,width,i,pulse)
+		y += tall
+	# Few idle residents are listed; many fold into one row that opens the full list.
+	var listed = idle_open or idle.size()<=3
+	if not idle.is_empty() and not listed:
+		var fold = Rect2(x,y,width,30)
+		t.panel(fold,"203f49" if t.hover=="nav:idle:toggle" else "0f2229e6",6,"2f5560")
+		t.label(x+14,y+20,"▸  %d idle" % idle.size(),t.fs(14),"d5e9f0",t.bold)
+		t.label(x+width-58,y+20,"Show",t.fs(12),"7aebe1",t.mono)
+		t.tag(fold,"nav:idle:toggle")
+		y += 34
+	elif listed:
+		var head = 30 if idle.size()>3 else 0
+		var count = mini(idle.size(),maxi(0,int((bottom-y-head)/27)))
+		t.panel(Rect2(x,y,width,head+count*27+4),"0c1a22e6",6,"24434f")
+		if idle.size()>3:
+			var fold = Rect2(x,y,width,28)
+			t.label(x+8,y+19,"▾  %d idle" % idle.size(),t.fs(13),"b4d0da",t.bold)
+			t.label(x+width-50,y+19,"Hide",t.fs(12),"7aebe1",t.mono)
+			t.tag(fold,"nav:idle:toggle")
+			y += 30
+		for i in idle:
+			if y+26>bottom:
+				hidden += 1
+				continue
+			rail_line(t,x,y,width,i)
+			y += 27
+	if hidden>0:
+		t.label(x+10,y+14,"+%d more in Town chat" % hidden,t.fs(12),MUTED,t.sans)
+		y += 20
 	if t.w.agents.size()<t.w.hall.MAX_DESKS:
-		var b = Rect2(x,y+2,width,32)
-		t.chip(b,"+ Recruit a specialist" if t.w.agents.size() else "+ Recruit your first resident","crew_recruit")
+		t.chip(Rect2(x,y+4,width,32),"+ Recruit a specialist" if t.w.agents.size() else "+ Recruit your first resident","crew_recruit")
 
 ## "N need you" under the compass while anything waits on the player; it opens the Needs you list.
 static func needs_chip(t,cx):
@@ -199,7 +259,25 @@ static func needs_chip(t,cx):
 	t.label(r.position.x+26,r.position.y+20,title,14,"ffe2a8",t.bold)
 	t.tag(r,"needs")
 
+## The keys that matter while walking, as small buttons at the bottom right. Each does what its key does.
+static func key_strip(t,right,y):
+	var items = [["C","Chat","chat"],["M","Map","map"],["F1","Help","help"],["Esc","Pause","pause"]]
+	var widths = items.map(func(item): return t.bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x+14+t.bold.get_string_size(item[1],HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x+34)
+	var x = right
+	for n in range(items.size()-1,-1,-1):
+		var id = "nav:action:"+items[n][2]
+		var r = Rect2(x-widths[n],y,widths[n],36)
+		t.panel(r,"1d3a46" if t.hover==id else "0c1a22e6",8,"5ef2ff" if t.hover==id else "2d5a68")
+		var cap = keycap(t,r.position.x+12+maxf(24.0,t.bold.get_string_size(items[n][0],HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x+14),r.get_center().y,items[n][0])
+		t.label(r.position.x+12+cap+8,r.get_center().y+5,items[n][1],t.fs(14),"f2fbff",t.bold)
+		t.tag(r,id)
+		x -= widths[n]+6
+
 static func draw(t):
+	# A full-screen panel owns the screen: the HUD steps back instead of bleeding through.
+	if t.town_chat.visible or t.starnet_panel.visible:
+		t.rect(Rect2(Vector2.ZERO,t.size),"02080cb8")
+		return
 	var gold = "7aebe1"
 	var ivory = "eaf9ff"
 	var dark = "0c1a22e6"
@@ -241,9 +319,9 @@ static func draw(t):
 	field_progress(t)
 	field_crew(t,left_y,foot-10)
 	needs_chip(t,cx)
-	field_button(t,Rect2(t.size.x-138,foot+13,114,35),"Town chat","chat")
+	key_strip(t,t.size.x-22,t.size.y-60)
 	if not t.minimized_panel.is_empty():
-		field_button(t,Rect2(t.size.x-348,foot+13,202,35),"Reopen "+str(t.minimized_panel.title),"resume_reader")
+		field_button(t,Rect2(t.size.x-224,t.size.y-106,202,35),"Reopen "+str(t.minimized_panel.title),"resume_reader")
 	if t.w.factory.inside(t.explorer.position): factory_hud(t,cx,dark,gold,ivory)
 	var prompt = ""
 	if t.w.factory.build_mode: pass
@@ -256,14 +334,21 @@ static func draw(t):
 	elif t.explorer.nearest_site>=0: prompt = "E   Inspect "+t.w.PLACES[t.explorer.nearest_site]
 	elif t.explorer.position.distance_to(Vector3(5.1,0,44))<4: prompt = "E   Read waystone"
 	if prompt!="":
-		var width = t.bold.get_string_size(prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+28
-		field_button(t,Rect2(cx-width/2,t.size.y-131,width,34),prompt,"build" if prompt=="B   Build mode" else "interact")
+		var key = prompt.get_slice("   ",0)
+		var words = prompt.substr(key.length()).strip_edges()
+		var width = t.bold.get_string_size(words,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(15)).x+70
+		var r = Rect2(cx-width/2,t.size.y-131,width,38)
+		var id = "build" if prompt=="B   Build mode" else "interact"
+		t.panel(r,"1d3a46" if t.hover==id else "0c1a22ec",8,"5ef2ff")
+		keycap(t,r.position.x+38,r.get_center().y,key)
+		t.label(r.position.x+50,r.get_center().y+5,words,t.fs(15),"f2fbff",t.bold)
+		t.tag(r,id)
 	if t.explorer.message_time>0:
 		var width = minf(620,t.size.x-55)
 		var r = Rect2(cx-width/2,t.size.y-238,width,88)
 		t.panel(r,"0c1a22f2",7,"2d5a68")
 		t.label(r.position.x+20,r.position.y+32,t.explorer.interaction,23,t.INK,t.serif)
-		t.label(r.position.x+20,r.position.y+60,t.explorer.detail,15,t.MUTED,t.sans,width-36)
+		t.label(r.position.x+20,r.position.y+60,t.explorer.detail,15,MUTED,t.sans,width-36)
 	if t.w.seconds<16 and t.explorer.message_time<=0 and not t.help_open and prompt=="" and not t.orch_open and not t.reader_body.visible:
 		t.panel(Rect2(cx-181,t.size.y-124,362,30),"0c1a22d9",5)
 		t.label(cx-167,t.size.y-104,"WASD to walk    ·    Hold right mouse to look",15,ivory)
@@ -271,13 +356,14 @@ static func draw(t):
 		t.walking_menu.draw(t)
 	if t.help_open:
 		t.hits.clear()
+		t.rect(Rect2(Vector2.ZERO,t.size),"02080ca0")
 		var r = Rect2(cx-231,t.size.y*0.5-175,462,350)
 		t.panel(r,"0c1a22f5",9,"2d5a68")
 		t.label(r.position.x+25,r.position.y+42,"Field controls",27,t.INK,t.serif)
 		var rows = [["W A S D  /  Shift","Walk / run"],["Right mouse  /  arrows","Look around"],["M","Town desk (map)"],["E","Talk, inspect, read a PC screen"],["B","Build mode in the Works"],["H","Return to Southgate Ward"],["R","Read a field message"],["O","Orchestrator console"],["Esc","Pause menu  /  close"]]
 		for j in rows.size():
 			var y = r.position.y+78+j*29
-			t.label(r.position.x+25,y,rows[j][0],14,t.MUTED,t.mono)
+			t.label(r.position.x+25,y,rows[j][0],14,"7aebe1",t.mono)
 			t.label(r.position.x+229,y,rows[j][1],14,t.INK)
-		t.label(r.position.x+25,r.end.y-15,"Workplaces visited   %d / 6" % t.explorer.visited.size(),13,t.MUTED)
+		t.label(r.position.x+25,r.end.y-15,"Workplaces visited   %d / 6" % t.explorer.visited.size(),13,MUTED)
 		field_button(t,Rect2(r.end.x-100,r.position.y+12,80,32),"Close","help")

@@ -3,6 +3,7 @@ extends PanelContainer
 ## StarNet's ready tasks with the resident you pick. Everything is clickable; Esc or Close returns to walking.
 
 const Catalog = preload("res://starnet_catalog.gd")
+const MenuTheme = preload("res://menu_theme.gd")
 var recruiter = preload("res://recruiter.gd").new()   # who to hire next, from what the player asks for
 var town
 var kind = "classes"      # "classes" (Recruit) or "recipes"
@@ -29,15 +30,9 @@ func _ready():
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left","top","right","bottom"]: set("offset_"+side,(1 if side in ["left","top"] else -1)*28)
 	add_theme_stylebox_override("panel",box("0d1f27fa","43727b",14,18))
-	var palette = Theme.new()
-	palette.default_font = town.sans
-	palette.default_font_size = 16
-	for k in ["Button","OptionButton","LineEdit"]:
-		for state in ["normal","hover","pressed","focus","disabled"]:
-			var s = box("1c3842" if state in ["normal","disabled"] else "294d55","3f626b" if state=="normal" else "83dbcf",7,9)
-			if state=="focus": s.draw_center = false
-			palette.set_stylebox(state,k,s)
-	theme = palette
+	theme = MenuTheme.make(town.sans)
+	visibility_changed.connect(func():
+		if visible: MenuTheme.fade_in(self))
 	var column = VBoxContainer.new()
 	column.add_theme_constant_override("separation",12)
 	add_child(column)
@@ -56,8 +51,11 @@ func _ready():
 		tabs[k[0]] = b
 		header.add_child(b)
 	var close = Button.new()
-	close.text = "Close"
+	close.text = "Close  ·  Esc"
 	close.pressed.connect(dismiss)
+	var gap = Control.new()
+	gap.custom_minimum_size.x = 14
+	header.add_child(gap)
 	header.add_child(close)
 	var body = HBoxContainer.new()
 	body.add_theme_constant_override("separation",16)
@@ -86,13 +84,16 @@ func _ready():
 	grid.add_theme_constant_override("v_separation",10)
 	scroll.add_child(grid)
 	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail_scroll.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	detail_scroll.custom_minimum_size.x = 760
 	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(detail_scroll)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail.add_theme_constant_override("separation",10)
 	detail_scroll.add_child(detail)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status.add_theme_color_override("font_color",Color("91d6d3"))
+	status.add_theme_color_override("font_color",Color("9fe6e0"))
+	status.add_theme_font_size_override("font_size",16)
 	column.add_child(status)
 
 func box(bg,edge,radius,margin):
@@ -120,6 +121,14 @@ func dismiss():
 	town.explorer.active = not town.orch_open and town.explorer.viewing<0 and not town.help_open and not town.reader_body.visible
 	town.ui.queue_redraw()
 
+## Esc inside a card goes back to the list first; the town then closes the panel on the next Esc.
+func _input(e):
+	if visible and not picked.is_empty() and e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE and not runner.get_popup().visible:
+		picked = {}
+		notice = ""
+		refresh()
+		get_viewport().set_input_as_handled()
+
 func refresh():
 	title.text = "Recruit a specialist" if kind=="classes" else "Recipes"
 	for k in tabs: tabs[k].button_pressed = k==kind
@@ -137,7 +146,7 @@ func refresh():
 		groups_box.add_child(b)
 	var hint = Label.new()
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_color_override("font_color",Color("8fb0b8"))
+	hint.add_theme_color_override("font_color",Color("8fb0bd"))
 	hint.add_theme_font_size_override("font_size",14)
 	hint.text = "%d residents in town.\nPick a class to add one." % town.w.agents.size() if kind=="classes" else "Pick a recipe, fill in the blanks, choose who runs it."
 	groups_box.add_child(hint)
@@ -214,6 +223,7 @@ func fill_suggestion():
 	for b in [["Hire %s" % row.name,hire_suggested],["See details",show_suggested],["Not now",dismiss_suggestion]]:
 		var button = Button.new()
 		button.text = b[0]
+		if b[1]==hire_suggested: button.theme_type_variation = "PrimaryButton"
 		button.pressed.connect(b[1])
 		buttons.add_child(button)
 
@@ -239,7 +249,7 @@ func fill_detail():
 	fields = {}
 	var row = picked
 	var back = Button.new()
-	back.text = "‹ Back to the list"
+	back.text = "‹ Back to the list  ·  Esc"
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(func():
 		picked = {}
@@ -261,6 +271,7 @@ func fill_detail():
 		detail.add_child(name_edit)
 		var go = Button.new()
 		go.text = "Recruit %s" % row.name
+		go.theme_type_variation = "PrimaryButton"
 		go.disabled = town.w.agents.size()>=town.w.hall.MAX_DESKS
 		go.pressed.connect(recruit)
 		detail.add_child(go)
@@ -286,6 +297,7 @@ func fill_detail():
 	detail.add_child(buttons)
 	var go = Button.new()
 	go.text = "Run now"
+	go.theme_type_variation = "PrimaryButton"
 	go.pressed.connect(run_recipe)
 	buttons.add_child(go)
 	if cadence!=null:
