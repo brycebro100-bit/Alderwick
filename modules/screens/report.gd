@@ -18,10 +18,10 @@ func copy():
 	body += "\n\n"+TownReport.usage(starnet.budget.ledger.get("runs",[]),Time.get_unix_time_from_system()*1000.0)
 	var budget = starnet.budget
 	body += "\n\nPrices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Press P to fetch OpenRouter's public price list (nothing about you is sent).")
-	if budget.live_job!=null: body += "\n    Fetching…"
+	if budget.live_job!=null: body += "\n    Fetchingâ€¦"
 	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
 	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills and outputs library. Not keys, connectors, history or work files.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
-	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"T   Trophy case     O   Outputs     W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
+	return {"title":"Report","subtitle":"From saved records Â· no model is asked","body":with_note(body),"hint":"T   Trophy case     O   Outputs     W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
 
 func key(code):
 	match code:
@@ -32,7 +32,7 @@ func key(code):
 		KEY_W: town.screens.briefing.open()
 		KEY_P:
 			starnet.budget.want_live(true)
-			note = "Fetching prices…"
+			note = "Fetching pricesâ€¦"
 		KEY_B:
 			removing = null
 			var made = TownBackup.make()

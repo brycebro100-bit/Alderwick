@@ -3,11 +3,7 @@ extends RefCounted
 ## Keys, connectors, channel messages, task history and work files are left out.
 ## A restore is only requested while the game runs; it is applied at the next start, before anything is loaded.
 
-<<<<<<< HEAD
-const FILES = ["alderwick_save.json","alderwick.cfg","factory.json","settings.cfg","core-native/widgets.json","resident_classes.json","resident_names.json","resident_growth.json","town_record.json"]
-=======
-const FILES = ["alderwick_save.json","alderwick.cfg","factory.json","settings.cfg","core-native/widgets.json","core-native/outputs.json","resident_classes.json","resident_names.json","resident_growth.json"]
->>>>>>> team/outputs
+const FILES = ["alderwick_save.json","alderwick.cfg","factory.json","settings.cfg","core-native/widgets.json","resident_classes.json","resident_names.json","resident_growth.json","town_record.json","core-native/outputs.json"]
 const FOLDER = "backups"
 const PENDING = "restore_pending.txt"
 const MAX_FILE = 2000000
