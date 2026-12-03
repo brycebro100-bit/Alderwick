@@ -28,7 +28,7 @@ const MUTED = Color("8fb0bd")
 const CYAN = Color("5ef2ff")
 const TEAL = Color("7aebe1")
 const EDGE = Color("2d5a68")
-const PANEL = Color("0c1820f5")
+const PANEL = Color("0c1820f7")
 const FOCUS_START = {"title":"play","pause":"resume","settings":"tabs","ai":"tabs"}
 const FADE = 0.16
 var town
@@ -379,6 +379,11 @@ func box(r,fill,radius=8,edge=Color(0,0,0,0)):
 		sb.set_border_width_all(1)
 	draw_style_box(sb,r)
 
+## A point size that stays at least `floor_px` on the real screen, whatever the window scale.
+func px(points,floor_px=14):
+	var scale = maxf(get_viewport().get_final_transform().get_scale().x,0.01)
+	return maxi(town.fs(points),ceili(floor_px/scale))
+
 func text(x,y,t,size,color,font=null,width=-1):
 	draw_string(font if font else town.sans,Vector2(x,y),t,HORIZONTAL_ALIGNMENT_LEFT,width,town.fs(size),color)
 
@@ -387,17 +392,19 @@ func text_width(t,size,font=null):
 
 ## A small key label with its right edge at x. Returns its width.
 func keycap(x,cy,label,lit=false):
-	var w = maxf(24.0,text_width(label,11,town.bold)+14)
-	var r = Rect2(x-w,cy-11,w,22)
+	var size = px(11,12)
+	var w = maxf(26.0,town.bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x+14)
+	var r = Rect2(x-w,cy-size*0.9,w,size*1.8)
 	box(r,Color("1b6b73") if lit else Color("142a34"),5,Color("86e4d7") if lit else Color("46727e"))
-	text(r.position.x+7,cy+town.fs(11)*0.36,label,11,Color("e4f7fb") if lit else Color("c8e2ea"),town.bold)
+	draw_string(town.bold,Vector2(r.position.x+7,cy+size*0.36),label,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color("e4f7fb") if lit else Color("c8e2ea"))
 	return w
 
 ## A section label with a hairline running out to the right.
 func section(x,y,w,title):
-	text(x,y+12,title,13,TEAL,town.mono)
-	var tw = text_width(title,13,town.mono)
-	draw_line(Vector2(x+tw+12,y+8),Vector2(x+w,y+8),Color("24434f"),1)
+	var size = px(13,13)
+	text(x,y+12,title,size,TEAL,town.mono)
+	var tw = text_width(title,size,town.mono)
+	draw_line(Vector2(x+tw+12,y+size*0.5+2),Vector2(x+w,y+size*0.5+2),Color("24434f"),1)
 
 ## One menu row: kind "primary" is filled, "danger" turns red on focus; every row shows a left accent bar when focused.
 func item(r,title,id,hint="",kind=""):
@@ -407,11 +414,18 @@ func item(r,title,id,hint="",kind=""):
 		box(r,Color("2c8790") if on else Color("22636b"),9,Color("9df1e6") if on else Color("5fc9c0"))
 	elif kind=="ghost":
 		box(r,Color("163744f0") if on else Color("0f2029"),8,CYAN if on else EDGE)
+	elif kind=="secondary":
+		box(r,Color("2a5562") if on else Color("1d3f4b"),9,CYAN if on else Color("4f8794"))
 	elif on:
 		box(r,Color("3a1f24e0") if danger else Color("163744f0"),8)
 		box(Rect2(r.position.x,r.position.y+8,3,r.size.y-16),Color("ff8a7a") if danger else CYAN,2)
-	var color = INK if kind in ["primary","ghost"] or on else (Color("ffb3a7") if danger else BODY)
-	text(r.position.x+20,r.get_center().y+town.fs(17)*0.34,title,18 if kind=="primary" else 17,color,town.bold if kind=="primary" else town.sans)
+	else: box(r,Color(0.09,0.19,0.24,0.5),8)   # a faint resting row, so its key badge sits inside something
+	var color = INK if kind in ["primary","ghost","secondary"] or on else BODY
+	if danger and on: color = Color("ffb3a7")   # red only while focused
+	var size = px(18 if kind=="primary" else 17)
+	var font = town.bold if kind in ["primary","secondary"] else town.sans
+	var tx = r.get_center().x-text_width(title,size,font)/2 if kind=="secondary" else r.position.x+20
+	draw_string(font,Vector2(tx,r.get_center().y+size*0.34),title,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 	if hint!="": keycap(r.end.x-14,r.get_center().y,hint,kind=="primary")
 	hits.append([r,id])
 
@@ -472,9 +486,21 @@ func _draw():
 
 func draw_title(vs):
 	var width = clampf(vs.x*0.25,340,400)
-	var edge = Color(0.01,0.05,0.08,0.94)
-	var clear = Color(0.01,0.05,0.08,0.0)
-	draw_polygon(PackedVector2Array([Vector2(0,0),Vector2(width+340,0),Vector2(width+340,vs.y),Vector2(0,vs.y)]),PackedColorArray([edge,clear,clear,edge]))
+	# A scrim over the left 55% of the screen, strong behind the rows and easing out into the scene.
+	var top = PackedVector2Array()
+	var bottom = PackedVector2Array()
+	var shade = PackedColorArray()
+	for i in 13:
+		var f = i/12.0
+		top.append(Vector2(vs.x*0.55*f,0))
+		bottom.append(Vector2(vs.x*0.55*f,vs.y))
+		shade.append(Color(0.01,0.05,0.08,0.93*pow(1.0-f,1.5)))
+	bottom.reverse()
+	var back = shade.duplicate()
+	back.reverse()
+	top.append_array(bottom)
+	shade.append_array(back)
+	draw_polygon(top,shade)
 	var x = 72.0
 	var y = clampf(vs.y*0.18,60,200)
 	draw_line(Vector2(x,y),Vector2(x+70,y),CYAN,3)
@@ -486,14 +512,14 @@ func draw_title(vs):
 	y += 106
 	section(x,y,width,"TOWN")
 	item(Rect2(x,y+26,width,42),"Town chat","chat","C")
-	item(Rect2(x,y+70,width,42),"Town desk","desk","M")
+	item(Rect2(x,y+70,width,42),"Town map","desk","M")
 	y += 138
 	section(x,y,width,"SYSTEM")
 	item(Rect2(x,y+26,width,42),"Settings","settings")
 	var quit = Rect2(x,vs.y-132,width,42)
 	draw_line(Vector2(x,quit.position.y-12),Vector2(x+width,quit.position.y-12),Color("24434f"),1)
 	item(quit,"Quit","quit","","danger")
-	text(x,vs.y-48,"%d residents  ·  Hall of Orchestration  ·  Alderwick Works" % town.w.agents.size(),13,MUTED,town.mono)
+	text(x,vs.y-48,"%d residents  ·  Hall of Orchestration  ·  Alderwick Works" % town.w.agents.size(),px(13,13),Color("a9c6d1"),town.mono)
 
 func draw_pause(vs):
 	var r = modal(vs,440,minf(vs.y-40,590),0.7)
@@ -507,7 +533,7 @@ func draw_pause(vs):
 	section(x,y,w,"TOWN")
 	item(Rect2(x,y+24,w,40),"Town chat","chat","C")
 	item(Rect2(x,y+66,w,40),"Quest log","quests","Q")
-	item(Rect2(x,y+108,w,40),"Town desk","desk","M")
+	item(Rect2(x,y+108,w,40),"Town map","desk","M")
 	y += 168
 	section(x,y,w,"GAME")
 	item(Rect2(x,y+24,w,40),"Settings","settings")
@@ -577,18 +603,17 @@ func draw_ai(vs):
 	var w = r.size.x-72
 	var sn = town.starnet
 	var sub = r.position.y+158
-	for b in [["Connection","ai_connection",not budget_view],["Spending limits","ai_budget",budget_view]]:
-		var tab = Rect2(x+(0 if b[1]=="ai_connection" else 150),sub,142,34)
-		var on = hover==b[1]
-		box(tab,Color("1f7f8e") if b[2] else (Color("163744f0") if on else Color("0f2029")),8,Color("86e4d7") if b[2] or on else EDGE)
-		text(tab.get_center().x-text_width(b[0],15,town.bold)/2,tab.position.y+23,b[0],15,INK,town.bold)
-		hits.append([tab,b[1]])
+	# One inline toggle, not a second row of tabs.
+	var toggle = ["Connection","Spending limits"]
+	var toggle_width = 0.0
+	for o in toggle: toggle_width += text_width(o,14,town.bold)+30
+	segments(x+toggle_width+2,sub+3,toggle,1 if budget_view else 0,"",32,["ai_connection","ai_budget"])
 	if budget_view:
 		var caps = sn.cap_values()
 		var cap_rows = [["run","Max per task"],["resident_day","Per resident / day"],["town_day","Whole town / day"]]
 		var cy = sub+58
-		text(x+2,cy,"SHARED TOWN BUDGET  ·  "+sn.spend_today(),13,TEAL,town.mono)
-		cy += 18
+		text(x+2,sub+66,"SHARED TOWN BUDGET  ·  "+sn.spend_today(),px(13,13),TEAL,town.mono)
+		cy += 34
 		for cap in cap_rows:
 			text(x+20,cy+31,cap[1],16,BODY)
 			if caps.has(cap[0]):
@@ -599,19 +624,19 @@ func draw_ai(vs):
 		footer_back(r,"primary")
 		return
 	var help = HELP.get(sn.PROVIDERS[ai_provider][0],"Both connection modes use this provider and model.")
-	text(x+2,sub+58,help,14,MUTED,town.sans,w)
-	var y = sub+82
+	text(x+2,sub+66,help,px(14),MUTED,town.sans,w)
+	var y = sub+84
 	text(x+20,y+22,"Provider",16,BODY)
 	stepper(r.end.x-36-270,y,270,sn.PROVIDERS[ai_provider][1],"ai_prev","ai_next")
 	var labels = {"key":"API key","model":"Model","base_url":"Server URL","fallback":"Fallback model"}
 	var row = 0
 	for k in ["key","model","base_url","fallback"]:
-		var fy = y+46+row*48
+		var fy = y+46+row*46
 		text(x+20,fy+25,labels[k],16,BODY)
 		ai_edit[k].position = Vector2(x+190,fy)
 		ai_edit[k].size = Vector2(w-190,36)
 		row += 1
-	var ey = y+46+4*48
+	var ey = y+46+4*46
 	text(x+20,ey+25,"Model connection",16,BODY)
 	segments(r.end.x-36,ey,["Node relay","Native connection"],0 if ai_engine=="core" else 1,"",34,["engine:core","engine:native"])
 	var ready = sn.native_ready() if ai_engine=="native" else sn.can_run()
@@ -620,12 +645,23 @@ func draw_ai(vs):
 	if model_note!="":
 		status = model_note
 		good = model_note.begins_with("Connected") or model_note.begins_with("Model set")
-	text(x+2,r.end.y-90,status,13,Color("6dffb0") if good else Color("ffc65e"),town.mono,w)
+	status_banner(Rect2(x,r.end.y-122,w,36),status,good)
 	# Back (drawn by the frame) is the way out; Save is the main action here.
 	footer_back(r,"ghost")
-	item(Rect2(x+186,r.end.y-72,230,44),"Test and list models","ai_models","","ghost")
+	item(Rect2(x+186,r.end.y-72,230,44),"Test and list models","ai_models","","secondary")
 	item(Rect2(r.end.x-36-170,r.end.y-72,170,44),"Save","ai_save","","primary")
 	if model_picking: draw_model_picker(r)
+
+## One line that says whether the connection can run: green when ready, amber when something is missing.
+func status_banner(r,message,good):
+	var tint = Color("6dffb0") if good else Color("ffc65e")
+	box(r,Color(tint.r,tint.g,tint.b,0.12),8,Color(tint.r,tint.g,tint.b,0.45))
+	box(Rect2(r.position.x,r.position.y+6,4,r.size.y-12),tint,2)
+	var size = px(14)
+	text(r.position.x+18,r.get_center().y+size*0.34,ellipsize(message,size,r.size.x-36),size,Color("eaf9ff"),town.sans)
+
+func ellipsize(value,size,width):
+	return town.ellipsize(value,town.sans,town.fs(size),width)
 
 func draw_model_picker(r):
 	hits.clear()

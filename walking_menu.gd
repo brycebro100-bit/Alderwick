@@ -68,6 +68,7 @@ func content(t,x,y,width):
 			t.panel(Rect2(r.position.x,r.position.y+7,3,r.size.y-14),"5ef2ff",2)
 		t.label(r.position.x+14,r.position.y+23,actions[i][0],t.fs(15),"f2fbff" if on else "d5e9f0",t.sans,width-70)
 		if HINTS.has(actions[i][1]): FieldHud.keycap(t,r.end.x-8,r.get_center().y,HINTS[actions[i][1]])
+		else: t.label(r.end.x-22,r.position.y+24,"›",t.fs(16),"4f7a86" if not on else "7aebe1",t.bold)   # no key: a quiet arrow keeps the right edge even
 		t.tag(r,id)
 	if group!="Explore": return
 	# Mouse-only walking: hold one of these to move.

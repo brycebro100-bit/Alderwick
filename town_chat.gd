@@ -73,6 +73,8 @@ func _ready():
 	contacts.add_theme_stylebox_override("hovered",style("16303b","2d5a68",6,6))
 	contacts.add_theme_constant_override("v_separation",6)
 	contacts.add_theme_font_size_override("font_size",15)
+	contacts.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	contacts.max_text_lines = 1
 	contacts.item_selected.connect(select_contact)
 	left.add_child(contacts)
 	var recruit = Button.new()
@@ -101,9 +103,10 @@ func _ready():
 	var meta = HBoxContainer.new()
 	meta.add_theme_constant_override("separation",12)
 	who_growth.add_theme_font_override("font",town.mono)
-	who_growth.add_theme_font_size_override("font_size",12)
+	who_growth.add_theme_font_size_override("font_size",13)
 	who_growth.add_theme_color_override("font_color",Color("ffd88a"))
-	who_growth.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	who_growth.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	who_growth.mouse_filter = Control.MOUSE_FILTER_STOP   # the full line shows on hover
 	who_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meta.add_child(who_growth)
 	gauge.flat = true
@@ -186,7 +189,20 @@ func _ready():
 	send.pressed.connect(func(): submit(composer.text))
 	row.add_child(send)
 
+## Keeps small text at least 12 px tall on the real screen at any window scale.
+func scale_text():
+	theme.default_font_size = MenuTheme.px(town,16)
+	contacts.add_theme_font_size_override("font_size",MenuTheme.px(town,15))
+	who_detail.add_theme_font_size_override("font_size",MenuTheme.px(town,14))
+	who_growth.add_theme_font_size_override("font_size",MenuTheme.px(town,13))
+	gauge.add_theme_font_size_override("font_size",MenuTheme.px(town,12))
+	transcript.add_theme_font_size_override("normal_font_size",MenuTheme.px(town,16))
+	transcript.add_theme_font_size_override("bold_font_size",MenuTheme.px(town,16))
+	transcript.add_theme_font_size_override("mono_font_size",MenuTheme.px(town,14))
+	status.add_theme_font_size_override("font_size",MenuTheme.px(town,15))
+
 func open(id):
+	scale_text()
 	town.explorer.release_mouse()
 	town.explorer.active = false
 	last_roster = ""
@@ -202,7 +218,7 @@ func fill_contacts():
 	for target in range(-1,town.w.agents.size()):
 		var state = town.crew_state(target)
 		var c = sn.classes.class_of(town.w.NAMES[target]) if target>=0 else {"name":"Leads the crew"}
-		rows.append(["%s  ·  %s" % [sn.name_of(target),"needs your OK" if state[0]=="needs you" else state[0]],state[1],c.get("name",town.w.ROLES[target%6] if target>=0 else "")])
+		rows.append(["%s  ·  %s" % [sn.name_of(target),"needs OK" if state[0]=="needs you" else state[0]],state[1],"%s  ·  %s" % [c.get("name",town.w.ROLES[target%6] if target>=0 else ""),"needs your OK" if state[0]=="needs you" else state[0]]])
 	var shape = str(rows)
 	if shape==last_roster: return
 	last_roster = shape
@@ -245,7 +261,7 @@ func fill_starters():
 	for idea in ideas.slice(0,3):
 		var b = Button.new()
 		b.text = idea
-		b.add_theme_font_size_override("font_size",14)
+		b.add_theme_font_size_override("font_size",MenuTheme.px(town,14))
 		b.pressed.connect(func():
 			composer.text = idea
 			composer.caret_column = idea.length()
@@ -313,7 +329,10 @@ func refresh():
 	var c = sn.classes.class_of(town.w.NAMES[recipient]) if recipient>=0 else {}
 	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])
 	who_detail.add_theme_color_override("font_color",Color("8fb0bd" if state[0]=="idle" else state[1]))
-	who_growth.text = sn.growth.line(sn.name_of(recipient))
+	var growth = sn.growth.line(sn.name_of(recipient))
+	who_growth.text = " · ".join(growth.split(" · ").slice(0,2))
+	who_growth.tooltip_text = growth.replace(" · ","
+")
 	stop.visible = busy
 	card.visible = pending!=null
 	if pending!=null:
@@ -352,7 +371,7 @@ func refresh():
 
 func show_gauge():
 	var g = gauge_state
-	gauge.text = "Context  "+(g.count if gauge_detail and g.count!="" else g.label)
+	gauge.text = ("" if str(g.label).begins_with("context") else "Context  ")+(g.count if gauge_detail and g.count!="" else g.label)
 	gauge.tooltip_text = g.detail+"\nHow much of the model's memory for one request this conversation fills. Click to switch views."
 	gauge.add_theme_color_override("font_color",g.colour)
 	gauge.add_theme_color_override("font_hover_color",g.colour.lightened(0.2))
