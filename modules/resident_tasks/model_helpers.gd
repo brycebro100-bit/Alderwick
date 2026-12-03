@@ -34,6 +34,18 @@ func steer(controller, id, note):
 	var task = rec.prompt + "\nFurther direction: " + note
 	if task.length() > 4000: return "The task with this direction would pass 4000 characters."
 	var resident = rec.resident
+	var stream = active[id].stream
+	if not stream.ready:
+		# No request has started yet. Reuse its in-flight pre-run snapshot for the revised task.
+		var cancelled = rec.duplicate(true)
+		cancelled.status = "cancelled"
+		complete(id,cancelled)
+		var replacement = next_id
+		next_id += 1
+		rec.helper_id = replacement
+		rec.prompt = task
+		attach(replacement,stream)
+		return "Restarted with your direction. Started helper #%d." % replacement
 	cancel(id)
 	var answer = start(controller, resident, task)
 	return "Restarted with your direction. " + answer if answer.begins_with("Started") else answer

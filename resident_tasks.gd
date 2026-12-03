@@ -64,6 +64,7 @@ var helpers = preload("res://modules/resident_tasks/model_helpers.gd").new()
 var recap_helpers = preload("res://modules/resident_tasks/recap_helpers.gd").new()
 var streams = []
 var checkpoint_jobs = {}  # workspace key -> worker thread and main-thread completion
+var checkpoint_queues = {}  # captures waiting for the same workspace
 var workflow
 var wall_schedules = WallSchedules.new()
 var connectors = ResidentConnectors.new()
@@ -868,21 +869,36 @@ func checkpoint_busy(resident_id):
 	var who = checkpoint_key(resident_id)
 	return checkpoint_jobs.has(who) or streams.any(func(stream): return checkpoint_key(stream.rec.resident)==who) or helpers.active.values().any(func(job): return checkpoint_key(job.stream.rec.resident)==who)
 
-func checkpoint_async(resident_id, operation, done, owner=null, finish_on_exit=false):
+func checkpoint_async(resident_id, operation, done, owner=null, finish_on_exit=false, kind="restore"):
 	var who = checkpoint_key(resident_id)
 	if checkpoint_jobs.has(who): return false
 	var worker = Thread.new()
 	if worker.start(operation)!=OK: return false
-	checkpoint_jobs[who] = {"thread":worker,"done":done,"owner":owner,"finish_on_exit":finish_on_exit}
+	checkpoint_jobs[who] = {"thread":worker,"done":done,"owner":owner,"finish_on_exit":finish_on_exit,"kind":kind}
+	return true
+
+func checkpoint_capture(resident_id, operation, done, owner, skip):
+	var who = checkpoint_key(resident_id)
+	if not checkpoint_jobs.has(who): return checkpoint_async(resident_id,operation,done,owner,false,"capture")
+	if checkpoint_jobs[who].kind!="capture": return false
+	if not checkpoint_queues.has(who): checkpoint_queues[who] = []
+	checkpoint_queues[who].append({"resident":resident_id,"operation":operation,"done":done,"owner":owner,"skip":skip})
 	return true
 
 func poll_checkpoints():
-	for resident_id in checkpoint_jobs.keys():
-		var job = checkpoint_jobs[resident_id]
+	for who in checkpoint_jobs.keys():
+		var job = checkpoint_jobs[who]
 		if job.thread.is_alive(): continue
 		var result = job.thread.wait_to_finish()
-		checkpoint_jobs.erase(resident_id)
+		checkpoint_jobs.erase(who)
 		job.done.call(result)
+		var queue = checkpoint_queues.get(who,[])
+		while not queue.is_empty():
+			var next = queue.pop_front()
+			if next.skip.call(): continue
+			if checkpoint_async(next.resident,next.operation,next.done,next.owner,false,"capture"): break
+			next.done.call({"ok":false})
+		if queue.is_empty(): checkpoint_queues.erase(who)
 
 
 func start_run(resident_id,prompt,allow_tools=true,system_override=""):
@@ -893,7 +909,7 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 	if engine=="core" and not connected(): return "The Node relay is offline. Check Settings or choose Native."
 	if prompt.strip_edges()=="": return "Type a task first."
 	if not helper_id and run_active(resident_id): return "%s is already running a task." % name_of(resident_id)
-	if checkpoint_jobs.has(checkpoint_key(resident_id)): return "Please wait while this resident’s work files are being saved or rewound."
+	if checkpoint_jobs.has(checkpoint_key(resident_id)) and (not helper_id or checkpoint_jobs[checkpoint_key(resident_id)].kind!="capture"): return "Please wait while this resident’s work files are being saved or rewound."
 	var rec = {"resident":resident_id,"agent":name_of(resident_id),"prompt":prompt,"text":"","lines":[],"status":"running",
 		"usd":0.0,"tools":0,"t0":Time.get_ticks_msec(),"runId":"local-%d" % Time.get_ticks_msec(),"error":"","started":w.seconds,"consent":null,"engine":engine}
 	var runner = NativeRunner.new()
@@ -955,11 +971,12 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 	var store = checkpoint_store(resident_id)
 	var workspace = checkpoint_workspace(resident_id)
 	var complete = func(result):
+		if stream.finished: return
 		if not result is Dictionary or not result.get("ok",false):
 			w.log_event("Could not save a restore point for %s before this run." % name_of(resident_id))
-		if runner.status!="cancelled": runner.start(cfg,system,prompt,tb)
+		if runner.status!="cancelled": runner.start(cfg,system,rec.prompt,tb)
 		stream.ready = true
-	if not checkpoint_async(resident_id,store.capture.bind(workspace,rec.runId),complete,store):
+	if not checkpoint_capture(resident_id,store.capture.bind(workspace,rec.runId),complete,store,func(): return stream.finished):
 		return "Could not start saving this resident's work files."
 
 	if helper_id:
@@ -1036,13 +1053,15 @@ class NativeStream:
 	var rec
 	var runner
 	var ready = false
+	var finished = false
 	func _init(b,r,n):
 		bridge = b
 		rec = r
 		runner = n
 	func step():
-		if not ready: return
-		runner.step()
+		if finished: return
+		if runner.status!="cancelled" and (not ready or bridge.checkpoint_jobs.has(bridge.checkpoint_key(rec.resident))): return
+		if ready: runner.step()
 		rec.usd = runner.spent_usd
 		rec.ctx = runner.context
 		if runner.status=="running": return
@@ -1059,5 +1078,6 @@ class NativeStream:
 			bridge.run_line(rec,"%d turns · %d in / %d out · $%.4f (%s)%s" % [runner.turn,runner.tokens_in,runner.tokens_out,runner.spent_usd,est,{"max_turns":" · turn limit","budget":" · budget stop","no_progress":" · stopped: repeating itself"}.get(runner.stop_reason,"")],Color("9fe8c0"))
 		elif runner.status=="cancelled": rec.status = "cancelled"
 		else: rec.status = "failed"
+		finished = true
 		bridge.on_stream_end(self,runner.status!="failed",runner.error)
 
