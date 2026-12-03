@@ -22,6 +22,7 @@ func rows():
 	var found_rows = [
 		feature("webhooks","Webhooks",starnet.ai.webhooks=="on","Other programs on this PC can start scheduled workflows.",starnet.toggle_webhooks),
 		feature("read_aloud","Read aloud",starnet.ai.read_aloud=="on","A Windows voice reads finished replies.",starnet.toggle_read_aloud),
+		feature("night_shift","Night shift",starnet.night_shift.ready and starnet.night_shift.state.on,("Drafts only · up to %d jobs a day · within your model budget. Turn off to stop." % starnet.night_shift.CAP if starnet.night_shift.ready else "Its saved settings could not be read."),starnet.night_shift.toggle.bind(starnet) if starnet.night_shift.ready else null,"Stop" if starnet.night_shift.state.on else "Turn on"),
 		feature("planner","Town planner",planner.ready and planner.state.on,"Suggests quests; each look spends from your model budget." if planner.ready else "Its saved state could not be read.",
 			starnet.toggle_auto_quests if planner.ready else null)]
 	if not starnet.connectors.readable:

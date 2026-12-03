@@ -62,6 +62,7 @@ var model_resident = -1
 var question_permission = null
 var question_resident = -1
 var workflow_picker: FileDialog
+var night_away_reason = ""
 var away_since = -1.0     # stays negative in console, scheduled and editor runs, which are not the player's visit
 
 func player_visit():
@@ -90,7 +91,7 @@ const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":p
 	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
 	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
 	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
-	"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd")}
+	"night_drafts":preload("res://modules/screens/night_drafts.gd"),"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -1243,6 +1244,13 @@ func hit(p):
 
 func _input(e):
 	if not w.scene_ready: return
+	if player_visit() and (e is InputEventKey or e is InputEventMouseButton or e is InputEventMouseMotion):
+		var previous = starnet.night_shift.last_input
+		var night_reason = starnet.night_shift.reason(int(Time.get_unix_time_from_system()),previous)
+		if starnet.night_shift.activity(starnet,int(Time.get_unix_time_from_system())):
+			away_since = previous*1000.0
+			night_away_reason = night_reason if night_reason!="" else "No eligible job was started. Look in Features to check night shift. "
+			screens.briefing.greet.call_deferred()
 	if not menu or menu.choices.visible: return
 	# From the top of the screen down: the first layer that takes the event ends it.
 	for layer in [entry_click_input,entry_input,starnet_panel_input,chat_input,menu_input,reader_input,console_input,desk_input,map_input]:
