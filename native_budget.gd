@@ -3,6 +3,7 @@ extends RefCounted
 ## and each model's context size (how many tokens one request can hold) from the same sources.
 ## Caps (0 = no cap): per run, per resident per day, whole town per day. The ledger resets each calendar day.
 const Web = preload("res://native_web.gd")
+const OutputLibrary = preload("res://modules/output_library.gd")
 const LEDGER = "user://core-native/ledger.json"
 const SETTINGS = "user://core-native/budget.cfg"
 const LIVE_FILE = "user://core-native/prices_live.json"
@@ -21,6 +22,7 @@ var live_norm = {}         # the same prices under ids with dots turned to dashe
 var context = {}           # openrouter model id -> context size in tokens
 var context_norm = {}      # the same sizes under ids with dots turned to dashes
 var caps = {"run":0.50,"resident_day":2.0,"town_day":10.0}
+var outputs = OutputLibrary.new()
 var ledger = {"day":"","town":0.0,"residents":{},"runs":[]}
 
 func _init():
@@ -162,6 +164,7 @@ func load_ledger():
 	var f = FileAccess.open(LEDGER,FileAccess.READ)
 	var j = JSON.parse_string(f.get_as_text()) if f else null
 	if typeof(j)==TYPE_DICTIONARY: ledger = j
+	outputs.seed(ledger.get("runs",[]))
 	rollover()
 
 func save_ledger():
@@ -194,7 +197,9 @@ func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,
 		"in":tokens_in,"out":tokens_out,"usd":snappedf(usd,0.000001),"source":source,"end":reason,
 		"title":task.strip_edges().left(160),"preview":reply.strip_edges().left(2000),
 		"artifacts":artifacts,"deliverable":deliverable})
+	ledger.runs[0].output_key = Crypto.new().generate_random_bytes(16).hex_encode()
 	if problem.strip_edges()!="": ledger.runs[0].problem = problem.strip_edges().left(300)
+	outputs.seed([ledger.runs[0]])
 	if ledger.runs.size()>200: ledger.runs.resize(200)
 	save_ledger()
 

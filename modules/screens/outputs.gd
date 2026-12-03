@@ -10,7 +10,7 @@ func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_S,KEY_R,KEY_F,KEY_K,KEY_D,KEY
 
 func rows():
  var result = []
- for run in starnet.budget.ledger.get("runs",[]):
+ for run in starnet.budget.outputs.runs:
   if not run is Dictionary: continue
   var who = str(run.get("resident",""))
   var note_data = run.get("deliverable",{})
@@ -26,7 +26,9 @@ func rows():
  return result
 
 func add_row(result,run,id,who,title,excerpt,path):
- var decision = str(run.get("output_decisions",{}).get(id,"pending"))
+ var decisions = run.get("output_decisions",{})
+ if not decisions is Dictionary: decisions = {}
+ var decision = str(decisions.get(id,"pending"))
  var status = {"pending":"Needs a decision","kept":"Kept","discarded":"Discarded"}.get(decision,"Needs a decision")
  if resident_filter!="All residents" and resident_filter!=who: return
  if status_filter!="All statuses" and status_filter!=status: return
@@ -40,8 +42,12 @@ func entry(text,tag):
 func decide(row,decision):
  var run = row.run
  if not run.get("output_decisions") is Dictionary: run.output_decisions = {}
+ var previous = run.output_decisions.duplicate(true)
  run.output_decisions[row.output_id] = decision
- starnet.budget.save_ledger()
+ if not starnet.budget.outputs.save():
+  run.output_decisions = previous
+  note = "The decision could not be saved."
+  return
  note = "Kept." if decision=="kept" else "Discarded from your decisions; the file stays on disk."
  index = 0
 
@@ -50,14 +56,16 @@ func show_run(row):
  if who < -1: note = "That resident has left the town."; return
  var history = town.screens.history
  history.open_for(who)
- history.selected_run = row.run
- history.index = maxi(0,history.runs().find_custom(func(run): return is_same(run,row.run)))
+ var source = history.runs().filter(func(run): return starnet.budget.outputs.key_for(run)==row.run.output_key)
+ history.selected_run = source[0] if not source.is_empty() else row.run
+ history.index = maxi(0,history.runs().find_custom(func(run): return is_same(run,history.selected_run)))
 
 func open_folder(row):
  var path = row.path.replace("\\","/")
  if not path.begins_with("files/") or path.contains(":"): note = "There is no local file folder for this output."; return
  for part in path.split("/"):
   if part=="..": note = "This file path cannot be opened."; return
+ if row.who.contains("/") or row.who.contains("\\") or row.who.contains(":") or row.who in [".",".."]: note = "This resident path cannot be opened."; return
  var base = OS.get_user_data_dir().path_join("core-native").path_join(Memory.resident_key("" if row.who=="Orchestrator" else row.who)).path_join("files")
  var relative = path.trim_prefix("files/")
  var parent = base
@@ -87,7 +95,7 @@ func key(code):
  elif code==KEY_S: ask("Search outputs",query,"search")
  elif code==KEY_R:
   var residents = ["All residents"]
-  for run in starnet.budget.ledger.get("runs",[]):
+  for run in starnet.budget.outputs.runs:
    if run is Dictionary and str(run.get("resident",""))!="" and not residents.has(run.resident): residents.append(run.resident)
   resident_filter = residents[(maxi(0,residents.find(resident_filter))+1)%residents.size()]; index = 0
  elif code==KEY_F:
@@ -105,6 +113,9 @@ func copy():
  var found = rows()
  index = clampi(index,0,maxi(0,found.size()-1))
  var subtitle = "%d outputs · %s · %s · Search: %s" % [found.size(),resident_filter,status_filter,query if query!="" else "all"]
+ subtitle += " · Newest 500 runs or 2 MB"
+ if not starnet.budget.outputs.readable: subtitle = "Saved outputs could not be read; no changes will be saved."
+ elif starnet.budget.outputs.save_error: subtitle = "Some outputs could not be saved."
  return {"title":"Outputs library","subtitle":subtitle,"body":with_note("No outputs match these filters."),"rows":found,"hint":"S   Search     R   Resident     F   Status     ↑ / ↓   Select     Enter   Open run     Esc   Close"}
 
 func draw_rows(r,found,top,bottom):
