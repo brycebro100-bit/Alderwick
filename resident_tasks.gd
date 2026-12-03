@@ -44,6 +44,7 @@ var catalog = {}
 var ai = {"provider":"openrouter","key":"","model":"","base_url":"","engine":"core","read_aloud":"","webhooks":"","fallback":""}
 var spoken = ""            # the reply last handed to the system voice
 var quest_refresh = QuestRefresh.new()
+var night_shift = preload("res://night_shift.gd").new()
 var widgets = Widgets.new()
 var feeds = preload("res://feeds.gd").new()
 var webhooks = Webhooks.new()
@@ -99,6 +100,7 @@ func setup(world):
 	drafts.load_saved()
 	quests.load_saved()
 	quest_refresh.load_saved()
+	night_shift.load_saved()
 	widgets.load_saved()
 	line_jobs.load_saved()
 	health = HTTPRequest.new()
@@ -259,6 +261,7 @@ func _process(dt):
 	inbox.step(connectors)
 	replies.collect()
 	quest_refresh.step(self)
+	night_shift.step(self)
 	replies.step()
 	# The town planner only looks while the game itself is open.
 	quest_poll -= dt
@@ -266,6 +269,7 @@ func _process(dt):
 		quest_poll = 60.0
 		if not get_tree().root.get_meta("standalone_tasks",false) and not get_tree().root.get_meta("headless_test",false):
 			quest_refresh.check(self,int(Time.get_unix_time_from_system()))
+			night_shift.check(self,int(Time.get_unix_time_from_system()))
 	if not get_tree().root.get_meta("standalone_tasks",false):
 		if ai.webhooks=="on" and not webhooks.running() and not webhooks.tried:
 			webhooks.tried = true

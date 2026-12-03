@@ -93,7 +93,7 @@ static func plural(count,word):
 ## Everything that happened since since_ms, one item each, in the order the player needs it: what waits for them,
 ## what failed, what finished, workflow runs, then spending. rows are ledger runs, jobs workflow job records,
 ## drafts the visible reply drafts. Each item's open says where it lives: [screen id, what to show there].
-static func briefing(rows,jobs,drafts,since_ms):
+static func briefing(rows,jobs,drafts,since_ms,night=[],local_drafts=[],night_reason=""):
 	if since_ms<=0: return []
 	var waiting = []
 	var failed = []
@@ -131,7 +131,15 @@ static func briefing(rows,jobs,drafts,since_ms):
 		var deliverable = row.get("deliverable") if row.get("deliverable") is Dictionary else {}
 		var said = or_else(excerpt(deliverable.get("summary","")),or_else(excerpt(row.get("preview","")),"finished, with no reply text."))
 		finished.append(item(id,"Done",or_else(str(deliverable.get("title","")),task),who+" · "+said,["history",row]))
-	var items = waiting+failed+finished+workflows
+	var night_rows = []
+	for row in night:
+		if not row is Dictionary or float(row.get("at",0))<since_ms: continue
+		if row.get("outcome","")=="declined": night_rows.append(item("night-%s-%d" % [row.at,night_rows.size()],"Stopped","Night shift declined a job",str(row.reason),["features",null]))
+		elif row.get("outcome","")=="drafted": night_rows.append(item("night-done-%s-%d" % [row.at,night_rows.size()],"Done","Night shift drafted a proposal",str(row.reason),["night",null]))
+	for row in local_drafts:
+		if float(row.get("at",0))>=since_ms: night_rows.append(item("night-draft-"+str(row.id),"Waiting",str(row.title),"Local proposal · open to review.",["night",row.id]))
+	if night_rows.is_empty() and night_reason!="": night_rows.append(item("night-none","Stopped","Night shift did nothing",night_reason,["features",null]))
+	var items = waiting+failed+night_rows+finished+workflows
 	if count>0:
 		var names = by.keys()
 		names.sort_custom(func(a,b): return by[a]>by[b])

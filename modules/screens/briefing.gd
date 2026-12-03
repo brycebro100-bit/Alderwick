@@ -11,7 +11,7 @@ func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]
 
 func items():
 	return TownReport.briefing(starnet.budget.ledger.get("runs",[]),starnet.line_jobs.items,
-		starnet.drafts.visible(starnet.connectors),town.away_since)
+		starnet.drafts.visible(starnet.connectors),town.away_since,starnet.night_shift.state.ledger,starnet.drafts.local_items,town.night_away_reason if town.night_away_reason!="" else ("Night shift is off." if not starnet.night_shift.state.on else "No night shift job was recorded while Alderwick was closed."))
 
 ## Opens the briefing when something happened while the player was away; otherwise does nothing.
 func greet():
@@ -67,6 +67,11 @@ func show_item(row):
 			inbox.open()
 			inbox.index = maxi(0,inbox.entries().find_custom(func(entry): return entry.has("status") and int(entry.id)==what))
 		"report": town.screens.report.open()
+		"night":
+			var screen = town.screens.night_drafts
+			screen.open()
+			screen.index = maxi(0,starnet.drafts.local_items.find_custom(func(row): return row.id==what))
+		"features": town.screens.features.open()
 
 ## The resident with this name; the Orchestrator (-1) when nobody in town has it.
 func resident_id(name):

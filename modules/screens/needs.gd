@@ -35,7 +35,7 @@ func wait(id,kind,who,what,since,open_call,actions=[],verb="Open",tone="ffc65e")
 ## then what failed (newest first).
 func rows():
 	var asks = approvals()
-	var others = drafts()+held_jobs()+proposals()+quests()
+	var others = drafts()+night_drafts()+held_jobs()+proposals()+quests()
 	others.sort_custom(func(a,b): return (a.since>0 and (b.since==0 or a.since<b.since)))
 	asks.sort_custom(func(a,b): return a.since<b.since)
 	return asks+others+failed_runs()
@@ -68,6 +68,18 @@ func drafts():
 		var what = "wrote a reply to check before it is sent: "+str(row.title) if row.status=="ready" else "could not send a reply: "+str(row.title)
 		found.append(wait("draft-%d" % int(row.id),"Reply draft",str(row.resident),what,0,show_draft.bind(int(row.id))))
 	return found
+
+func night_drafts():
+	var found = []
+	for row in starnet.drafts.local_items:
+		found.append(wait("night-"+row.id,"Saved proposal" if row.kept else "Proposal","Night shift",row.title,row.at,show_night_draft.bind(row.id)))
+	return found
+
+func show_night_draft(id):
+	var screen = town.screens.night_drafts
+	screen.open()
+	screen.index = maxi(0,starnet.drafts.local_items.find_custom(func(row): return row.id==id))
+	return ""
 
 func held_jobs():
 	var found = []

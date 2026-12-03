@@ -46,7 +46,10 @@ func start(c,sys,prompt,tool_box):
 	return next_turn()
 
 func cancel():
-	if provider: provider.fail("cancelled")
+	if provider:
+		provider.fail("cancelled")
+		provider.on_delta = Callable()
+		provider = null
 	if job and job.job.has_method("cancel"): job.job.cancel()
 	job = null
 	status = "cancelled"
