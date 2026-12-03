@@ -5,7 +5,7 @@ const FieldHud = preload("res://field_hud.gd")
 const TownAtlas = preload("res://town_atlas.gd")
 const TownContext = preload("res://town_context.gd")
 const INK = "dcefff"
-const MUTED = "7d9ba8"
+const MUTED = "8fb0bd"
 const PAPER = "0d1a22"
 const LINE = "1d3744"
 var w = World.new()
@@ -192,17 +192,17 @@ func _ready():
 	task_edit.add_theme_font_size_override("font_size",15)
 	add_child(task_edit)
 	var paper_input = sb.duplicate()
-	paper_input.bg_color = Color("fffdf4")
-	paper_input.border_color = Color("286f60")
+	paper_input.bg_color = Color("0c1a22")
+	paper_input.border_color = Color("5ef2ff")
 	paper_input.set_border_width_all(2)
 	# However the box closes, a typed key is wiped and the next entry is readable again.
 	task_edit.visibility_changed.connect(func():
 		if task_edit.visible: explorer.active = false
 		var in_interview = task_edit.visible and input_prior_orch!=null
 		for style in ["normal","focus"]: task_edit.add_theme_stylebox_override(style,paper_input if in_interview else sb)
-		task_edit.add_theme_color_override("font_color",Color("203932") if in_interview else Color("eaf9ff"))
-		task_edit.add_theme_color_override("caret_color",Color("216559") if in_interview else Color("eaf9ff"))
-		task_edit.add_theme_color_override("font_placeholder_color",Color("50645b") if in_interview else Color("99adb7"))
+		task_edit.add_theme_color_override("font_color",Color("eaf9ff"))
+		task_edit.add_theme_color_override("caret_color",Color("eaf9ff"))
+		task_edit.add_theme_color_override("font_placeholder_color",Color("a9c7d1"))
 		if not task_edit.visible and task_edit.secret:
 			task_edit.secret = false
 			task_edit.text = ""
@@ -383,7 +383,11 @@ func button_bar(items,x,y,width,draw=true):
 	for i in items.size():
 		var item = items[i]
 		var caption = item[1]==""
-		var wide = bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+(8 if caption else 18)
+		var shortcut = ""
+		if not caption and item[1].begins_with("key:"):
+			shortcut = OS.get_keycode_string(int(item[1].substr(4)))
+		var key_width = mono.get_string_size(shortcut,HORIZONTAL_ALIGNMENT_LEFT,-1,fs(11)).x+12 if shortcut!="" else 0
+		var wide = bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+(8 if caption else 18+key_width)
 		# A caption wraps together with its first button.
 		var needed = wide
 		if caption and i+1<items.size(): needed += bold.get_string_size(items[i+1][0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+24
@@ -392,8 +396,13 @@ func button_bar(items,x,y,width,draw=true):
 			var r = Rect2(at.x,at.y,wide,tall)
 			if caption: label(r.position.x+4,r.position.y+points+5,item[0],points,"d9c27a",bold)
 			else:
-				panel(r,"1d3a46" if hover==item[1] else "112530",6,"5ef2ff" if hover==item[1] else "2d5a68")
+				var primary = item[1]=="resident_chat" or item[1]=="card:yes"
+				panel(r,"1f7f8e" if primary else ("1d3a46" if hover==item[1] else "112530"),6,"5ef2ff" if primary or hover==item[1] else "2d5a68")
 				label(r.position.x+9,r.position.y+points+5,item[0],points,"f2fbff",bold)
+				if shortcut!="":
+					var badge = Rect2(r.end.x-key_width-5,r.position.y+5,key_width,r.size.y-10)
+					panel(badge,"19343b",3,"45626a")
+					label(badge.position.x+6,badge.position.y+fs(11)+2,shortcut,fs(11),"dcefff",mono)
 				tag(r,item[1])
 		at.x += wide+6
 	return at.y+tall-y
@@ -408,11 +417,11 @@ func hint_buttons(hint):
 		var keys = part.get_slice("   ",0).strip_edges()
 		var title = part.substr(keys.length()).strip_edges()
 		if keys=="↑ / ↓":
-			out.append(key_button("↑",KEY_UP))
-			out.append(key_button("↓  "+title,KEY_DOWN))
+			out.append(key_button("Previous",KEY_UP))
+			out.append(key_button(title,KEY_DOWN))
 		elif keys=="← / →":
-			out.append(key_button("←",KEY_LEFT))
-			out.append(key_button(title+" →",KEY_RIGHT))
+			out.append(key_button("Previous",KEY_LEFT))
+			out.append(key_button(title,KEY_RIGHT))
 		elif keys=="1-9":
 			var options = Dossier.QUESTIONS[nr_q][3] if reader_mode=="newres" else TownSetup.QUESTIONS[setup_q][3]
 			for i in options.size(): out.append(key_button(options[i][0],KEY_1+i))
@@ -547,7 +556,7 @@ func screen_overlay():
 	if ask and ask.get("consent")!=null:
 		draw_journal_approval(Rect2(r.position.x+20,r.end.y-104,r.size.x-40,92),ask.consent)
 	if not task_edit.visible:
-		var actions = [["Chat","resident_chat"],key_button("Steer" if starnet.run_active(id) else "Task",KEY_T),key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G),key_button("Cancel task",KEY_C),key_button("Previous",KEY_LEFT),key_button("Next",KEY_RIGHT),key_button("Close",KEY_ESCAPE)]
+		var actions = [["RESIDENT", ""],["Chat","resident_chat"],key_button("Steer" if starnet.run_active(id) else "Task",KEY_T),["TOOLS", ""],key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G),["NAVIGATE", ""],key_button("Previous",KEY_LEFT),key_button("Next",KEY_RIGHT),key_button("Close",KEY_ESCAPE),["TASK", ""],key_button("Cancel task",KEY_C)]
 		if explorer.mode!=explorer.View.ATLAS:
 			actions.append(["Minimize","minimize_desk"])
 		var height = button_bar(actions,20,0,size.x-40,false)
@@ -892,7 +901,11 @@ func orch_overlay():
 	var section = ""
 	for row in orch_buttons():
 		if row[0]!="": section = row[0]
-		if section==console_section and row[1]!=KEY_ESCAPE: bar.append(key_button(row[2].get_slice("  ",1),row[1]))
+		if section==console_section and row[1]!=KEY_ESCAPE:
+			if row[1]==KEY_ENTER and starnet.runs.get(starnet.console_resident())==null and starnet.chat.rows().is_empty(): continue
+			if row[1]==KEY_C: continue
+			bar.append(key_button(row[2].get_slice("  ",1),row[1]))
+	if console_section=="Crew": bar += [["TASK", ""],key_button("Cancel task",KEY_C)]
 	var wd = minf(1180,size.x-80)
 	var bar_height = 44+button_bar(bar,0,0,wd-40,false)
 	var r = Rect2(size.x/2-wd/2,14,wd,size.y-bar_height-76)
@@ -964,11 +977,11 @@ func orch_overlay():
 		var actions = []
 		if not sched.is_empty():
 			schedule_title += "  ·  %d–%d / %d  ·  click or ↑ ↓ to select" % [first+1,last,sched.size()]
-			if sched.size()>1: actions = [key_button("↑",KEY_UP),key_button("↓",KEY_DOWN)]
+			if sched.size()>1: actions = [key_button("Previous",KEY_UP),key_button("Next",KEY_DOWN)]
 			if selected_row>=0 and sched[selected_row].editable:
-				actions += [key_button("P  Resume" if sched[selected_row].paused else "P  Pause",KEY_P),key_button("X  Remove",KEY_X)]
+				actions += [key_button("Resume" if sched[selected_row].paused else "Pause",KEY_P),key_button("Remove",KEY_X)]
 		label(r.position.x+30,top+fs(11)+12,schedule_title,fs(11),"7d9ba8",mono)
-		if not actions.is_empty(): button_bar(actions,r.end.x-330,top+5,320)
+		if not actions.is_empty(): button_bar(actions,r.end.x-460,top+5,450)
 		var row_y = top+head_height
 		if sched.is_empty():
 			label(r.position.x+30,row_y+fs(12),starnet.schedule_empty_text(),fs(12),"bfe9f5",mono)

@@ -1,10 +1,10 @@
 extends RefCounted
 
-const PAPER = "f2eee2"
-const INK = "203932"
-const MUTED = "50645b"
-const TEAL = "216559"
-const BORDER = "bcc8b8"
+const PAPER = "10242d"
+const INK = "dcefff"
+const MUTED = "a9c7d1"
+const TEAL = "68d8df"
+const BORDER = "45626a"
 const STAGES = ["Welcome","AI connection","Your Orchestrator","About you","First task","Finish"]
 const RESIDENT_STAGES = ["Identity","Work and voice","Rules and boundaries","Delivery","First task"]
 var t
@@ -27,13 +27,13 @@ func draw(town):
 	t.reader_body.size = Vector2.ZERO
 	t.reader_body.position = Vector2(-10,-10)
 	t.reader_body.text = ""
-	t.rect(Rect2(Vector2.ZERO,t.size),"081b23b8")
+	t.rect(Rect2(Vector2.ZERO,t.size),"081b23f7")
 	var step = t.starnet.guide.step() if not resident else resident_step()
 	var compact = not resident and step in [0,1,4,5]
 	var size = Vector2(minf(1090,t.size.x-48),minf(540 if compact else 690,t.size.y-40))
 	page = Rect2((t.size-size)/2,size)
 	var rail = 232 if size.x>960 else 198
-	t.panel(page,"163b36",14,"68837b")
+	t.panel(page,"16343a",14,"68837b")
 	t.panel(Rect2(page.position+Vector2(rail,0),size-Vector2(rail,0)),PAPER,13)
 	x = page.position.x+rail+35
 	width = page.end.x-x-35
@@ -114,14 +114,14 @@ func paragraph(y,value,points=17,color=MUTED):
 
 func button(r,title,id,primary=false,selected=false):
 	var hot = id==t.hover
-	t.panel(r,TEAL if primary else ("d9e6d8" if hot or selected else "fbf9ef"),7,"286f60" if primary or selected or hot else BORDER)
+	t.panel(r,"1f7f8e" if primary else ("1d3a46" if hot or selected else "112530"),7,"5ef2ff" if primary or selected or hot else BORDER)
 	var points = t.fs(15)
 	var tw = t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
 	t.label(r.position.x+maxf(9,(r.size.x-tw)/2),r.get_center().y+points*0.34,title,points,"ffffff" if primary else INK,t.bold,r.size.x-16)
 	t.tag(r,id)
 
 func footer(actions,primary):
-	t.line(Vector2(x,bottom-56),Vector2(x+width,bottom-56),"c7cdbf")
+	t.line(Vector2(x,bottom-56),Vector2(x+width,bottom-56),"39535a")
 	var left = x
 	if editing: actions = [["Cancel","entry_cancel"]]
 	for item in actions:
@@ -139,7 +139,7 @@ func entry(y,label,value,placeholder,code=KEY_ENTER):
 		t.task_edit.position = r.position
 		t.task_edit.size = r.size
 	else:
-		t.panel(r,"fffdf4",7,TEAL if t.hover==key(code) else BORDER)
+		t.panel(r,"0c1a22",7,TEAL if t.hover==key(code) else BORDER)
 		t.label(x+15,r.get_center().y+6,value if value!="" else placeholder,t.fs(17),INK if value!="" else MUTED,t.sans,width-30)
 		t.tag(r,key(code))
 	return r.end.y+20
@@ -181,7 +181,7 @@ func draw_setup(y,step):
 			y = heading(y,"AI connection","Connect your town’s AI")
 			var ready = t.starnet.native_ready()
 			y = paragraph(y,"Residents use your model to reply in chat and carry out tasks. You can connect one now or continue exploring.")
-			t.panel(Rect2(x,y,width,62),"e3e9dc",7,BORDER)
+			t.panel(Rect2(x,y,width,62),"19343b",7,BORDER)
 			t.dot(Vector2(x+18,y+31),5,TEAL if ready else "9c7a38")
 			t.label(x+34,y+38,str(t.starnet.ai.model) if ready else "No model connected",t.fs(17),INK,t.bold,width-50)
 			footer([["Back",key(KEY_B)],["Skip",key(KEY_S)]],["Continue" if ready else "Open AI settings",key(KEY_ENTER)])
