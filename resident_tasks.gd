@@ -80,6 +80,8 @@ var guide = TownSetup.new()      # first-run setup, each resident's job, startin
 var classes = preload("res://starnet_catalog.gd").new()   # the StarNet class each resident was recruited as
 var growth = preload("res://resident_growth.gd").new()     # each resident's level, confidence and reliability
 var brain = SecondBrain.new()
+var goals = preload("res://goal_loop.gd").new()
+var goal_jobs = {}
 var brain_jobs = {}       # helper number -> who finished the task being read
 var launched_pid = -1
 var launches = []          # when the relay was started, to stop a restart loop
@@ -233,6 +235,7 @@ func _exit_tree():
 func _process(dt):
 	helpers.step(Time.get_ticks_msec())
 	step_brain()
+	step_goals()
 	var recap = recap_helpers.step(Time.get_ticks_msec())
 	if recap != "": w.log_event(recap)
 	budget.step()
@@ -337,6 +340,15 @@ func talk(message,resident_id=-1):
 	var thread = conversation(resident_id)
 	message = message.strip_edges()
 	if message=="": return "Type something to say first."
+	if message.begins_with("/goal "):
+		var text = message.substr(6).strip_edges()
+		if text=="": return "Type a goal after /goal."
+		if run_active(resident_id): return "Wait for the current task to finish before setting a goal."
+		goals.set_goal(resident_id,text)
+		var error = start_goal_turn(resident_id,text)
+		if error!="": goals.pause(resident_id,error)
+		return error
+	goals.pause(resident_id,"You sent a message.")
 	if message=="/clear":
 		thread.clear()
 		return "Conversation cleared."
@@ -346,6 +358,61 @@ func talk(message,resident_id=-1):
 		runs[resident_id].chat_turn = true
 		runs[resident_id].display_prompt = message
 	return problem
+
+func start_goal_turn(id, message):
+	var thread = conversation(id)
+	var problem = start_run(id,thread.prompt_for(message))
+	if problem=="":
+		thread.add("you",message)
+		runs[id].chat_turn = true
+		runs[id].goal_generation = goals.get_goal(id).generation
+		runs[id].display_prompt = message
+	return problem
+
+func pause_goal(id):
+	goals.pause(id,"Paused by you.")
+
+func clear_goal(id):
+	goals.clear(id)
+
+func judge_goal(rec, reply):
+	var goal = goals.get_goal(rec.resident)
+	if goal.is_empty() or goal.status!="active" or goal.generation!=rec.get("goal_generation",-1): return
+	if rec.status!="done" or rec.get("stopReason","end")!="end":
+		goals.pause(rec.resident,rec.error if rec.error!="" else "The task did not finish.")
+		return
+	var id = helpers.next_id
+	helpers.next_id += 1
+	var prompt = "Goal: "+goal.text+"\n\nLatest response: "+reply.left(4000)+"\n\nIs the goal complete or blocked needing player input? Reply only as JSON: {\"done\": true or false, \"reason\": \"short reason\"}."
+	var error = launch_run(rec.resident,prompt,false,"Judge whether the goal is complete. Return only a JSON object.",id)
+	if error!="": goals.pause(rec.resident,error)
+	else: goal_jobs[id] = {"resident":rec.resident,"generation":goal.generation}
+
+func step_goals():
+	for id in goal_jobs.keys():
+		if not helpers.finished.has(id): continue
+		var job = goal_jobs[id]
+		var rec = helpers.finished[id]
+		goal_jobs.erase(id)
+		var goal = goals.get_goal(job.resident)
+		if goal.is_empty() or goal.status!="active" or goal.generation!=job.generation: continue
+		if rec.status!="done" or rec.get("stopReason","end")!="end":
+			goals.pause(job.resident,rec.error if rec.error!="" else "The goal check did not finish.")
+			continue
+		goal.turns += 1
+		var verdict = goals.verdict(rec.text)
+		goal.fails = goal.fails+1 if verdict=="unreadable" else 0
+		if verdict=="done":
+			goal.status = "done"
+		elif goal.fails>=3:
+			goals.pause(job.resident,"The goal check gave unreadable answers three times.")
+		elif goal.turns>=goal.cap:
+			goals.pause(job.resident,"The turn limit was reached.")
+		elif run_active(job.resident):
+			goals.pause(job.resident,"Another task started.")
+		else:
+			var error = start_goal_turn(job.resident,"Continue toward this goal: "+goal.text+". Take the next concrete step. If blocked, explain what you need.")
+			if error!="": goals.pause(job.resident,error)
 
 func submit_resident_task(resident_id, prompt):
 	if prompt.strip_edges() != "/recap": return start_run(resident_id, prompt)
@@ -920,10 +987,13 @@ func on_stream_end(s,ok,why):
 		run_line(rec,"! "+why,Color("ff8a7a"))
 	elif rec.status in ["starting","running"]: rec.status = "done"
 	rec.t1 = Time.get_ticks_msec()
+	var reply = ""
 	if rec.get("chat_turn",false):
 		var spoken = s.runner.messages.filter(func(message): return message.role=="assistant")
-		var reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
+		reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
 		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",reply if rec.status=="done" and reply.strip_edges()!="" else "That did not finish: %s" % (rec.error if rec.error!="" else rec.status),s.runner.context)
+	if rec.get("chat_turn",false) and rec.has("goal_generation"):
+		judge_goal(rec, reply)
 	if rec.has("helper_id"):
 		helpers.complete(rec.helper_id, rec)
 		return
