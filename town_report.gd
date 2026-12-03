@@ -131,15 +131,21 @@ static func briefing(rows,jobs,drafts,since_ms,night=[],local_drafts=[],night_re
 		var deliverable = row.get("deliverable") if row.get("deliverable") is Dictionary else {}
 		var said = or_else(excerpt(deliverable.get("summary","")),or_else(excerpt(row.get("preview","")),"finished, with no reply text."))
 		finished.append(item(id,"Done",or_else(str(deliverable.get("title","")),task),who+" · "+said,["history",row]))
-	var night_rows = []
+	var night_count = 0
 	for row in night:
 		if not row is Dictionary or float(row.get("at",0))<since_ms: continue
-		if row.get("outcome","")=="declined": night_rows.append(item("night-%s-%d" % [row.at,night_rows.size()],"Stopped","Night shift declined a job",str(row.reason),["features",null]))
-		elif row.get("outcome","")=="drafted": night_rows.append(item("night-done-%s-%d" % [row.at,night_rows.size()],"Done","Night shift drafted a proposal",str(row.reason),["night",null]))
+		if row.get("outcome","")=="declined":
+			failed.append(item("night-%s-%d" % [row.at,night_count],"Stopped","Night shift declined a job",str(row.reason),["features",null]))
+			night_count += 1
+		elif row.get("outcome","")=="drafted":
+			finished.append(item("night-done-%s-%d" % [row.at,night_count],"Done","Night shift drafted a proposal",str(row.reason),["night",null]))
+			night_count += 1
 	for row in local_drafts:
-		if float(row.get("at",0))>=since_ms: night_rows.append(item("night-draft-"+str(row.id),"Waiting",str(row.title),"Local proposal · open to review.",["night",row.id]))
-	if night_rows.is_empty() and night_reason!="": night_rows.append(item("night-none","Stopped","Night shift did nothing",night_reason,["features",null]))
-	var items = waiting+failed+night_rows+finished+workflows
+		if float(row.get("at",0))>=since_ms:
+			waiting.append(item("night-draft-"+str(row.id),"Waiting",str(row.title),"Local proposal · open to review.",["night",row.id]))
+			night_count += 1
+	if night_count==0 and night_reason!="": failed.append(item("night-none","Stopped","Night shift did nothing",night_reason,["features",null]))
+	var items = waiting+failed+finished+workflows
 	if count>0:
 		var names = by.keys()
 		names.sort_custom(func(a,b): return by[a]>by[b])

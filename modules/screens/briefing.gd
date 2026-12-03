@@ -10,8 +10,11 @@ var pick = null   # id of the selected row
 func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]
 
 func items():
+	var night_reason = ""
+	if starnet.night_shift.state.on:
+		night_reason = town.night_away_reason if town.night_away_reason!="" else "No night shift job was recorded while Alderwick was closed."
 	return TownReport.briefing(starnet.budget.ledger.get("runs",[]),starnet.line_jobs.items,
-		starnet.drafts.visible(starnet.connectors),town.away_since,starnet.night_shift.state.ledger,starnet.drafts.local_items,town.night_away_reason if town.night_away_reason!="" else ("Night shift is off." if not starnet.night_shift.state.on else "No night shift job was recorded while Alderwick was closed."))
+		starnet.drafts.visible(starnet.connectors),town.away_since,starnet.night_shift.state.ledger,starnet.drafts.local_items,night_reason)
 
 ## Opens the briefing when something happened while the player was away; otherwise does nothing.
 func greet():
