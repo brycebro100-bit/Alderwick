@@ -176,6 +176,18 @@ static func field_crew(t,top,limit):
 		var b = Rect2(x,y+2,width,32)
 		t.chip(b,"+ Recruit a specialist" if t.w.agents.size() else "+ Recruit your first resident","crew_recruit")
 
+## "N need you" under the compass while anything waits on the player; it opens the Needs you list.
+static func needs_chip(t,cx):
+	var waiting = t.screens.needs.count()
+	if waiting==0: return
+	var title = "%d need%s you" % [waiting,"s" if waiting==1 else ""]
+	var width = t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+40
+	var r = Rect2(cx-width/2,68,width,30)
+	t.panel(r,"3a2a0cf2" if t.hover!="needs" else "5a4214f2",15,"ffc65e")
+	t.dot(Vector2(r.position.x+15,r.get_center().y),4.0,"ffc65e")
+	t.label(r.position.x+26,r.position.y+20,title,14,"ffe2a8",t.bold)
+	t.tag(r,"needs")
+
 static func draw(t):
 	var gold = "7aebe1"
 	var ivory = "eaf9ff"
@@ -216,6 +228,7 @@ static func draw(t):
 	t.label(259,foot+35,t.time_text(t.w.seconds),14,gold,t.mono)
 	field_progress(t)
 	field_crew(t,left_y,foot-10)
+	needs_chip(t,cx)
 	field_button(t,Rect2(t.size.x-138,foot+13,114,35),"Town chat","chat")
 	if not t.minimized_panel.is_empty():
 		field_button(t,Rect2(t.size.x-348,foot+13,202,35),"Reopen "+str(t.minimized_panel.title),"resume_reader")

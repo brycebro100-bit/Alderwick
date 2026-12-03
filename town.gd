@@ -90,7 +90,7 @@ const SCREENS = {"report":preload("res://modules/screens/report.gd"),"layouts":p
 	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
 	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
 	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
-	"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd")}
+	"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -503,7 +503,8 @@ func click(id):
 			orch_schedule_id = entries[index].id
 	elif id.begins_with("pick:") or id.begins_with("toggle:"):
 		var row_id = id.substr(id.find(":")+1)
-		if screens.get(reader_mode,null) and screens[reader_mode].has_method("choose"): screens[reader_mode].choose(row_id,id.begins_with("toggle:"))
+		var screen = screens.get(reader_mode)
+		if screen and screen.has_method("choose"): screen.choose(row_id,id.begins_with("toggle:"))
 	ui.queue_redraw()
 
 # Full-screen view of a resident's live PC (same renderer as the desk monitors).
@@ -1678,6 +1679,7 @@ func field_input(e):
 				"resume_reader": restore_panel()
 				"chat": town_chat.open(walking_menu.contact(self))
 				"quests": screens.quests.open()
+				"needs": screens.needs.open()
 				"console":
 					orch_open = true
 					explorer.release_mouse()
