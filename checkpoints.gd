@@ -75,6 +75,7 @@ func capture(workspace, id):
    good = false
    break
  var metadata = JSON.stringify({'files': state.files, 'skipped': state.skipped}).to_utf8_buffer()
+ if metadata.size()>1000000: good = false
  if good: good = zip.start_file('manifest.json') == OK and zip.write_file(metadata) == OK and zip.close_file() == OK
  good = zip.close() == OK and good
  if not good or DirAccess.rename_absolute(tmp, archive(id)) != OK:
@@ -118,11 +119,90 @@ func protected_path(rel, skipped):
   if rel == item or rel.begins_with(item+'/') or item.begins_with(rel+'/'): return true
  return false
 
+## Inspect the ZIP central directory before ZIPReader allocates decompressed data.
+## Reject ZIP64, multi-disk, duplicate names, oversized entries and oversized manifests.
+func archive_sizes(path):
+ var f = FileAccess.open(path, FileAccess.READ)
+ if f == null: return {}
+ var length = f.get_length()
+ if length < 22 or length > MAX_TOTAL + 4000000: return {}
+ var tail_len = mini(length, 65557)
+ f.seek(length-tail_len)
+ var tail = f.get_buffer(tail_len)
+ var eocd = -1
+ for i in range(tail_len-22, -1, -1):
+  if tail.decode_u32(i)==0x06054b50 and i+22+tail.decode_u16(i+20)==tail_len:
+   eocd = i
+   break
+ if eocd<0 or tail.decode_u16(eocd+4)!=0 or tail.decode_u16(eocd+6)!=0: return {}
+ var count = tail.decode_u16(eocd+10)
+ if count==0 or count>MAX_ENTRIES*2+2 or tail.decode_u16(eocd+8)!=count: return {}
+ var cd_size = tail.decode_u32(eocd+12)
+ var cd_offset = tail.decode_u32(eocd+16)
+ if cd_offset+cd_size != length-tail_len+eocd or cd_size>2000000: return {}
+ f.seek(cd_offset)
+ var cd = f.get_buffer(cd_size)
+ if cd.size()!=cd_size: return {}
+ var sizes = {}
+ var total = 0
+ var offset = 0
+ for i in count:
+  if offset+46>cd.size() or cd.decode_u32(offset)!=0x02014b50: return {}
+  var flags = cd.decode_u16(offset+8)
+  var method = cd.decode_u16(offset+10)
+  var compressed = cd.decode_u32(offset+20)
+  var size = cd.decode_u32(offset+24)
+  var name_len = cd.decode_u16(offset+28)
+  var extra_len = cd.decode_u16(offset+30)
+  var comment_len = cd.decode_u16(offset+32)
+  var disk = cd.decode_u16(offset+34)
+  var local_offset = cd.decode_u32(offset+42)
+  var end = offset+46+name_len+extra_len+comment_len
+  if end>cd.size() or name_len==0 or flags & 1 or method not in [0,8] or disk!=0 or compressed==0xffffffff or size==0xffffffff: return {}
+  var name = cd.slice(offset+46,offset+46+name_len).get_string_from_utf8()
+  var relative = name.trim_prefix('files/').trim_suffix('/')
+  if sizes.has(name) or (name!='manifest.json' and (not name.begins_with('files/') or (relative!='' and not safe_relative(relative)) or (relative=='' and name!='files/'))): return {}
+  if name.ends_with('/') and size!=0: return {}
+  if local_offset+30>cd_offset: return {}
+  f.seek(local_offset)
+  var local = f.get_buffer(30)
+  if local.size()!=30 or local.decode_u32(0)!=0x04034b50 or local.decode_u16(6)!=flags or local.decode_u16(8)!=method: return {}
+  var local_name_len = local.decode_u16(26)
+  var local_extra_len = local.decode_u16(28)
+  if local_name_len!=name_len or local_offset+30+local_name_len+local_extra_len+compressed>cd_offset: return {}
+  if f.get_buffer(local_name_len)!=cd.slice(offset+46,offset+46+name_len): return {}
+  if not (flags & 8) and (local.decode_u32(18)!=compressed or local.decode_u32(22)!=size): return {}
+  if size>(1000000 if name=='manifest.json' else MAX_FILE): return {}
+  if name!='manifest.json': total += size
+  if total>MAX_TOTAL: return {}
+  sizes[name] = size
+  offset = end
+ if offset!=cd.size() or not sizes.has('manifest.json'): return {}
+ return sizes
+
+func write_staged(path, bytes):
+ var f = FileAccess.open(path, FileAccess.WRITE)
+ if f == null: return false
+ var ok = f.store_buffer(bytes)
+ f.flush()
+ ok = ok and f.get_error()==OK
+ f.close()
+ return ok
+
+func install_staged(tmp, path):
+ return DirAccess.rename_absolute(tmp,path)==OK
+
 func restore(workspace, id):
  if not valid_id(id): return {'ok': false, 'message': 'No restore point is available for this run.'}
+ var sizes = archive_sizes(archive(id))
+ if sizes.is_empty(): return {'ok': false, 'message': 'The restore point is missing, damaged or too large.'}
  var zip = ZIPReader.new()
  if zip.open(archive(id)) != OK: return {'ok': false, 'message': 'This restore point is no longer available.'}
- var manifest = JSON.parse_string(zip.read_file('manifest.json').get_string_from_utf8())
+ var manifest_bytes = zip.read_file('manifest.json')
+ if manifest_bytes.size()!=sizes['manifest.json']:
+  zip.close()
+  return {'ok': false, 'message': 'The restore point could not be read.'}
+ var manifest = JSON.parse_string(manifest_bytes.get_string_from_utf8())
  if not manifest is Dictionary or not manifest.get('files') is Array or not manifest.get('skipped') is Array:
   zip.close()
   return {'ok': false, 'message': 'The restore point could not be read.'}
@@ -135,7 +215,7 @@ func restore(workspace, id):
    return {'ok': false, 'message': 'The restore point contains an unsafe path.'}
   var bytes = zip.read_file('files/'+rel)
   total += bytes.size()
-  if bytes.size() > MAX_FILE or total > MAX_TOTAL:
+  if bytes.size() != sizes['files/'+rel] or bytes.size() > MAX_FILE or total > MAX_TOTAL:
    zip.close()
    return {'ok': false, 'message': 'The restore point is too large.'}
   content[rel] = bytes
@@ -159,12 +239,11 @@ func restore(workspace, id):
    failed.append(rel)
    continue
   var tmp = path+'.rewind-'+Crypto.new().generate_random_bytes(8).hex_encode()
-  var f = FileAccess.open(tmp, FileAccess.WRITE)
-  if f == null or not f.store_buffer(content[rel]):
+  if not write_staged(tmp,content[rel]):
+   DirAccess.remove_absolute(tmp)
    failed.append(rel)
    continue
-  f.close()
-  if DirAccess.rename_absolute(tmp, path) != OK:
+  if not install_staged(tmp,path):
    DirAccess.remove_absolute(tmp)
    failed.append(rel)
   else: changed.append(rel)

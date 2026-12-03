@@ -53,9 +53,16 @@ func rewind():
 		note = "Rewind this resident's work files? Press Rewind again to confirm. Current files are saved first."
 		return
 	removing = null
-	var result = starnet.checkpoint_store(resident).restore(starnet.checkpoint_workspace(resident),checkpoint)
-	if not result.get("ok",false):
-		note = result.get("message","Could not rewind the files.")
+	var store = starnet.checkpoint_store(resident)
+	var workspace = starnet.checkpoint_workspace(resident)
+	var done = func(result): finish_rewind(row,result)
+	if starnet.checkpoint_async(resident,store.restore.bind(workspace,checkpoint),done,store,true):
+		note = "Rewinding work files. Please wait."
+	else: note = "Could not start rewinding the work files."
+
+func finish_rewind(row,result):
+	if not result is Dictionary or not result.get("ok",false):
+		note = result.get("message","Could not rewind the files.") if result is Dictionary else "Could not rewind the files."
 		return
 	row.checkpoint = result.undo
 	starnet.budget.save_ledger()
