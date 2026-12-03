@@ -340,6 +340,8 @@ func run_recipe():
 		refresh()
 		return
 	var problem = town.starnet.start_run(who,made.task)
-	if problem=="" and town.starnet.runs.has(who): town.starnet.runs[who].display_prompt = "Recipe: "+picked.name
+	if problem=="" and town.starnet.runs.has(who):
+		town.starnet.runs[who].display_prompt = "Recipe: "+picked.name
+		town.starnet.runs[who].recipe = picked.name
 	notice = problem if problem!="" else "%s is running %s. Follow it in the crew list." % [town.starnet.name_of(who),picked.name]
 	refresh()

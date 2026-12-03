@@ -79,6 +79,7 @@ var dossiers = Dossier.new()     # what the player said about each resident they
 var guide = TownSetup.new()      # first-run setup, each resident's job, starting over
 var classes = preload("res://starnet_catalog.gd").new()   # the StarNet class each resident was recruited as
 var growth = preload("res://resident_growth.gd").new()     # each resident's level, confidence and reliability
+var record = preload("res://town_record.gd").new()
 var brain = SecondBrain.new()
 var goals = preload("res://goal_loop.gd").new()
 var goal_jobs = {}
@@ -119,7 +120,16 @@ func setup(world):
 		add_child(part)
 	ai.dictation = ""
 	brain = SecondBrain.new(core_dir())
-	if not get_tree().root.get_meta("headless_test",false): growth.load_from("user://")
+	if not get_tree().root.get_meta("headless_test",false):
+		growth.load_from("user://")
+		record.load_from("user://")
+		if not FileAccess.file_exists("user://town_record.json") and FileAccess.file_exists("user://alderwick_save.json"):
+			record.founded = -1
+			record.save()
+	quests.record = record
+	record.found(Time.get_unix_time_from_system())
+	for quest in quests.items:
+		if quest.status=="done": record.quest_done(quest,0)
 	load_ai()
 	load_skill_preferences()
 
@@ -244,6 +254,7 @@ func _process(dt):
 	if w and w.speed>0:
 		for item in schedule.due(w.seconds,func(row): return row.resident>=-1 and row.resident<w.agents.size() and (engine_for(row.resident)=="native" or connected())):
 			var error = start_run(item.resident,item.task)
+			if error=="": record.scheduled_started(Time.get_unix_time_from_system())
 			w.log_event("Scheduled task #%d for %s %s" % [item.id,name_of(item.resident),"started." if error=="" else "skipped today: "+error])
 	for stream in streams.duplicate(): stream.step()
 	sync_delegated_consent()
@@ -642,6 +653,7 @@ func start_due_wall_schedule(clock=WallSchedules.now()):
 			candidate.loop_note = "This is round %d of at most %d of a loop." % [int(patch.get("loop",used).runs),int(used.max)]
 			candidate.max_usd = used.usd-used.spent if candidate.max_usd<=0 else minf(candidate.max_usd,used.usd-used.spent)
 		workflow = candidate
+		record.scheduled_started(Time.get_unix_time_from_system())
 		w.log_event("Scheduled workflow started: "+item.name)
 		return true
 	return false
@@ -1001,6 +1013,8 @@ func on_stream_end(s,ok,why):
 	var finished = rec.status=="done" and rec.get("stopReason","end")=="end"
 	quests.settle_run(rec.runId,finished)
 	var level = growth.run_ended(name,finished,rec.status=="cancelled")
+	var recipe = str(rec.get("recipe","")).strip_edges().left(120)
+	record.run_ended(finished,recipe,int(rec.get("output_count",0)),int(rec.t0),int(rec.t1),Time.get_unix_time_from_system())
 	if level>0: w.log_event("%s reached level %d." % [name,level])
 	if rec.status=="done" and rec.get("aloud",false):
 		# Only the answer: text written before a tool call stays on screen.
@@ -1048,6 +1062,7 @@ class NativeStream:
 		rec.tools = runner.tool_count
 		rec.stopReason = runner.stop_reason
 		var outputs = runner.tools.recorded_outputs()
+		rec.output_count = outputs.size()
 		bridge.budget.record_run(runner.payer,str(runner.cfg.model),runner.tokens_in,runner.tokens_out,runner.spent_usd,runner.price.source,
 			runner.stop_reason if runner.stop_reason!="" else runner.status,rec.prompt,rec.text,rec.engine,outputs,
 			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error))

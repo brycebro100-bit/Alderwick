@@ -4,7 +4,7 @@ extends "res://modules/screens/screen.gd"
 const TownReport = preload("res://town_report.gd")
 const TownBackup = preload("res://town_backup.gd")
 
-func keys(): return [KEY_B,KEY_R,KEY_P,KEY_G,KEY_W,KEY_UP,KEY_DOWN]
+func keys(): return [KEY_B,KEY_R,KEY_P,KEY_G,KEY_W,KEY_T,KEY_UP,KEY_DOWN]
 
 func away_text():
 	var waiting = [[starnet.drafts.visible(starnet.connectors).filter(func(item): return item.status=="ready").size(),"reply draft(s) waiting for you"],
@@ -21,11 +21,12 @@ func copy():
 	if budget.live_job!=null: body += "\n    Fetching…"
 	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
 	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills. Not keys, connectors, history or work files.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
-	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
+	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"T   Trophy case     W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
 
 func key(code):
 	match code:
 		KEY_UP,KEY_DOWN: removing = null
+		KEY_T: town.screens.trophies.open()
 		KEY_G: town.screens.layouts.open()
 		KEY_W: town.screens.briefing.open()
 		KEY_P:

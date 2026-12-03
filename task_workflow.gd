@@ -257,6 +257,8 @@ func step(controller):
 			return
 		hops += 1
 		started.append(controller.runs[who])
+		if schedule_id>=0 and position+i==0:
+			started[-1].recipe = str(job.manifest.get("recipe","")).strip_edges().left(120)
 		started[-1].aloud = false
 	if count==1: single = started[0]
 	else:

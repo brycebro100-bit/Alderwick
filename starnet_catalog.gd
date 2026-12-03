@@ -86,7 +86,7 @@ const CADENCE = {"weekly":["cron","0 9 * * 1","every Monday at 09:00"],"morning"
 static func schedule_manifest(recipe,task,resident_name):
 	var c = CADENCE.get(recipe.get("cadence",""))
 	if c==null: return {}
-	var m = {"name":("%s · %s" % [recipe.name,resident_name]).left(70),"steps":[{"resident":resident_name,"task":task.left(12000)}]}
+	var m = {"name":("%s · %s" % [recipe.name,resident_name]).left(70),"recipe":str(recipe.name).left(120),"steps":[{"resident":resident_name,"task":task.left(12000)}]}
 	m[c[0]] = c[1]
 	return m
 

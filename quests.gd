@@ -19,6 +19,7 @@ var items = []   # {id,title,desc,resident,by,type,key,steps,status,evidence,pen
 var denied = []  # titles of dismissed resident quests, never offered again
 var next_id = 1
 var ready = true
+var record = null
 
 func load_saved():
 	if not FileAccess.file_exists(PATH): return
@@ -111,7 +112,9 @@ func change(id,patch):
 	var updated = items.duplicate()
 	updated[index] = items[index].duplicate(true)
 	updated[index].merge(patch,true)
-	return save(updated)
+	if not save(updated): return false
+	if record!=null and items[index].status=="done" and str(patch.get("status",""))=="done": record.quest_done(items[index],Time.get_unix_time_from_system())
+	return true
 
 ## A resident may only act on their own open quests and the town's.
 func open_for(resident):
