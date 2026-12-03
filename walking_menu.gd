@@ -12,7 +12,7 @@ const GROUPS = {
 }
 ## The key that does the same thing, shown on the row.
 const HINTS = {"map":"M","chat":"C","home":"H","post":"R","help":"F1","console":"O","pause":"Esc"}
-const WIDTH = 420
+const WIDTH = 440
 const RAIL = 128
 const ROW = 34
 

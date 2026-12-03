@@ -491,7 +491,7 @@ func _draw():
 	if toast_time>0: toast_box()
 
 func draw_title(vs):
-	var width = clampf(vs.x*0.3,360,440)
+	var width = clampf(vs.x*0.25,340,400)
 	var edge = Color(0.01,0.05,0.08,0.94)
 	var clear = Color(0.01,0.05,0.08,0.0)
 	draw_polygon(PackedVector2Array([Vector2(0,0),Vector2(width+340,0),Vector2(width+340,vs.y),Vector2(0,vs.y)]),PackedColorArray([edge,clear,clear,edge]))

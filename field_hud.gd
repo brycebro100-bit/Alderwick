@@ -226,6 +226,9 @@ static func field_crew(t,top,limit):
 		t.tag(fold,"nav:idle:toggle")
 		y += 34
 	elif listed:
+		var head = 30 if idle.size()>3 else 0
+		var count = mini(idle.size(),maxi(0,int((bottom-y-head)/27)))
+		t.panel(Rect2(x,y,width,head+count*27+4),"0c1a22e6",6,"24434f")
 		if idle.size()>3:
 			var fold = Rect2(x,y,width,28)
 			t.label(x+8,y+19,"▾  %d idle" % idle.size(),t.fs(13),"b4d0da",t.bold)
