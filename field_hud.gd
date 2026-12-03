@@ -99,7 +99,7 @@ static func field_progress(t):
 	t.label(x+15,y+22,"TOWN PROGRESS",11,"7aebe1",t.mono)
 	t.label(x+228,y+23,"−",18,"7aebe1",t.bold)
 	t.tag(header_box,"progress")
-	t.label(x+15,y+46,title,16,t.INK,t.bold,173)
+	t.label(x+15,y+46,t.ellipsize(title,t.bold,16,173),16,t.INK,t.bold)
 	t.label(x+196,y+45,("%d/%d" % [done,total]) if total else "Open",13,MUTED,t.mono)
 	t.rect(Rect2(x+15,y+56,227,4),"29444d")
 	if total and done: t.rect(Rect2(x+15,y+56,227.0*done/total,4),"7aebe1")
@@ -109,8 +109,8 @@ static func field_progress(t):
 		t.panel(row,"203f49" if t.hover==target else "122a34",5)
 		t.tag(row,target)
 		t.label(x+231,y+84,"›",18,"7aebe1",t.bold)
-	t.label(x+15,y+84,task,t.fs(14),state[1],t.sans,209)
-	if detail!="": t.label(x+15,y+106,detail,13,MUTED,t.sans,227)
+	t.label(x+15,y+84,t.ellipsize(task,t.sans,t.fs(14),205),t.fs(14),state[1],t.sans)
+	if detail!="": t.label(x+15,y+106,t.ellipsize(detail,t.sans,13,215),13,MUTED,t.sans)
 
 ## StarNet's CREW rail: the Orchestrator and every resident, who is working, on what, for how long, and who needs you.
 ## A row opens their chat; Recruit opens the class list.
@@ -136,8 +136,10 @@ static func class_line(t,i):
 	var c = t.starnet.classes.class_of(t.w.NAMES[i])
 	return c.name if not c.is_empty() else t.w.ROLES[i%6]
 
+## Name and level on the first line; a second line for the state and time when there is one, then the task.
 static func rail_card_height(t,i):
-	return 76 if t.starnet.runs.get(i,{}).get("consent")!=null else 46
+	var height = 46 if t.crew_state(i)[0]=="idle" else 68
+	return height+(30 if t.starnet.runs.get(i,{}).get("consent")!=null else 0)
 
 ## One working, waiting or failed resident (and the Orchestrator): state, time and task, with Allow / Deny when they ask.
 static func rail_card(t,x,y,width,i,pulse):
@@ -152,25 +154,32 @@ static func rail_card(t,x,y,width,i,pulse):
 	var tint = MUTED if state[0]=="idle" else state[1]
 	t.dot(Vector2(x+13,y+15),(3.5+1.8*pulse) if live else 4.5,tint)
 	var title = t.starnet.name_of(i)
-	var word = "needs your OK" if state[0]=="needs you" else state[0]
-	var ww = t.mono.get_string_size(word,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x
-	t.label(x+width-ww-10,y+19,word,t.fs(11),tint,t.mono)
-	var name_room = minf(120,width-ww-96)   # the name, then its level badge, then the state word
-	t.label(x+26,y+20,title,t.fs(14),t.INK,t.bold,name_room)
-	level_badge(t,x+32+minf(name_room,t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),y+5,title,"crewlevel:%d" % i)
+	var badge = t.starnet.growth.badge(title)
+	var badge_width = t.mono.get_string_size(badge,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(11)).x+12
+	t.label(x+26,y+20,t.ellipsize(title,t.bold,t.fs(14),width-40-badge_width),t.fs(14),t.INK,t.bold)
+	level_badge(t,x+width-badge_width-8,y+5,title,"crewlevel:%d" % i)
 	var line = ""
+	var detail = ""
 	if live or ask!=null:
 		var seconds = int((Time.get_ticks_msec()-int(rec.get("t0",Time.get_ticks_msec())))/1000.0)
-		line = "%d:%02d  ·  %s" % [seconds/60,seconds%60,str(rec.get("step","")) if rec.get("step","")!="" else str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")]
-	elif state[0] in ["done","failed"]: line = state[0].capitalize()+"  ·  "+str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")
+		line = ("needs your OK" if ask!=null else state[0])+"  ·  %d:%02d" % [seconds/60,seconds%60]
+		detail = str(rec.get("step","")) if rec.get("step","")!="" else str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")
+	elif state[0] in ["done","failed"]:
+		line = state[0]
+		detail = str(rec.get("display_prompt",rec.get("prompt",""))).replace("\n"," ")
 	else: line = class_line(t,i)
-	t.label(x+26,y+38,line,t.fs(12),"b4d0da",t.sans,width-36)
+	var line_color = tint if state[0]!="idle" else "b4d0da"
+	t.label(x+26,y+39,t.ellipsize(line,t.mono if state[0]!="idle" else t.sans,t.fs(12),width-36),t.fs(12),line_color,t.mono if state[0]!="idle" else t.sans)
+	var below = 58
+	if detail!="":
+		t.label(x+26,y+58,t.ellipsize(detail,t.sans,t.fs(12),width-36),t.fs(12),"b4d0da",t.sans)
+		below = 68
 	if ask==null: return
 	if not t.rail_asks.has(i) or not is_same(t.rail_asks[i][0],ask): t.rail_asks[i] = [ask,Time.get_ticks_msec()]
-	if ask.get("tool")=="brief.ask": t.chip(Rect2(x+26,y+46,76,22),"Answer","railask:%d" % i)
+	if ask.get("tool")=="brief.ask": t.chip(Rect2(x+26,y+below,76,22),"Answer","railask:%d" % i)
 	else:
-		t.chip(Rect2(x+26,y+46,70,22),"Allow","railallow:%d" % i)
-		t.chip(Rect2(x+102,y+46,64,22),"Deny","raildeny:%d" % i)
+		t.chip(Rect2(x+26,y+below,70,22),"Allow","railallow:%d" % i)
+		t.chip(Rect2(x+102,y+below,64,22),"Deny","raildeny:%d" % i)
 
 ## One idle resident on a single line.
 static func rail_line(t,x,y,width,i):

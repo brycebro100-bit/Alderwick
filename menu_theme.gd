@@ -6,6 +6,11 @@ const INK = Color("eaf9ff")
 const EDGE = Color("3f6872")
 const CYAN = Color("5ef2ff")
 
+## A point size that stays at least `floor_px` tall on the real screen at the current window scale.
+static func px(town,points,floor_px=12):
+	var scale = maxf(town.get_viewport().get_final_transform().get_scale().x,0.01)
+	return maxi(points,ceili(floor_px/scale))
+
 static func box(bg,edge,radius=8,vertical=8,horizontal=14,width=1):
 	var s = StyleBoxFlat.new()
 	s.bg_color = Color(bg)
@@ -28,10 +33,10 @@ static func colours(theme,kind,normal,hover,disabled):
 		theme.set_color(state,kind,hover if state!="font_color" else normal)
 	theme.set_color("font_disabled_color",kind,disabled)
 
-static func make(font):
+static func make(font,size=16):
 	var theme = Theme.new()
 	theme.default_font = font
-	theme.default_font_size = 16
+	theme.default_font_size = size
 	theme.set_color("font_color","Label",Color("d5e9f0"))
 	for kind in ["Button","OptionButton"]:
 		theme.set_stylebox("normal",kind,box("1a3540",EDGE))

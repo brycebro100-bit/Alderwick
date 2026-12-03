@@ -17,6 +17,8 @@ var search = LineEdit.new()
 var grid = GridContainer.new()
 var list_view = VBoxContainer.new()
 var detail = VBoxContainer.new()
+var about = VBoxContainer.new()   # the detail view's left column: what this is
+var form = VBoxContainer.new()    # and its right column: what to fill in and the main button
 var detail_scroll = ScrollContainer.new()
 var status = Label.new()
 var fields = {}           # recipe param key -> LineEdit
@@ -84,8 +86,7 @@ func _ready():
 	grid.add_theme_constant_override("v_separation",10)
 	scroll.add_child(grid)
 	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	detail_scroll.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	detail_scroll.custom_minimum_size.x = 760
+	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	right.add_child(detail_scroll)
 	detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -129,7 +130,12 @@ func _input(e):
 		refresh()
 		get_viewport().set_input_as_handled()
 
+func px(points):
+	return MenuTheme.px(town,points)
+
 func refresh():
+	theme.default_font_size = px(16)   # buttons, fields and the status line stay readable at small window sizes
+	status.add_theme_font_size_override("font_size",px(16))
 	title.text = "Recruit a specialist" if kind=="classes" else "Recipes"
 	for k in tabs: tabs[k].button_pressed = k==kind
 	for child in groups_box.get_children(): child.queue_free()
@@ -147,7 +153,7 @@ func refresh():
 	var hint = Label.new()
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color",Color("8fb0bd"))
-	hint.add_theme_font_size_override("font_size",14)
+	hint.add_theme_font_size_override("font_size",px(14))
 	hint.text = "%d residents in town.\nPick a class to add one." % town.w.agents.size() if kind=="classes" else "Pick a recipe, fill in the blanks, choose who runs it."
 	groups_box.add_child(hint)
 	list_view.visible = picked.is_empty()
@@ -166,7 +172,8 @@ func fill_grid():
 		if words!="" and not (row.name+" "+row.tagline+" "+row.blurb).to_lower().contains(words): continue
 		var card = Button.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.custom_minimum_size.y = 74
+		card.custom_minimum_size.y = px(16)*2.6+26
+		card.add_theme_font_size_override("font_size",px(16))
 		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = "%s  %s\n%s" % [row.emoji,row.name,row.tagline]
@@ -186,14 +193,15 @@ func label(value,points=16,color="d7e6ea",font=null):
 	var l = Label.new()
 	l.text = value
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_font_size_override("font_size",points)
+	l.add_theme_font_size_override("font_size",px(points))
 	l.add_theme_color_override("font_color",Color(color))
 	if font: l.add_theme_font_override("font",font)
 	return l
 
-func text(value,points=16,color="d7e6ea",font=null):
+## Adds a line of text to the detail view: the about column by default, or the form column.
+func text(value,points=16,color="d7e6ea",font=null,into=null):
 	var l = label(value,points,color,font)
-	detail.add_child(l)
+	(into if into!=null else about).add_child(l)
 	return l
 
 ## The "Recommended" card: the class to hire next and the real counts behind it, with Hire, details and Not now.
@@ -243,9 +251,9 @@ func dismiss_suggestion():
 	refresh()
 
 func fill_detail():
-	for child in detail.get_children():
-		if child==name_edit or child==runner: detail.remove_child(child)   # kept and reused
-		else: child.queue_free()
+	for kept in [name_edit,runner]:
+		if kept.get_parent(): kept.get_parent().remove_child(kept)   # kept and reused
+	for child in detail.get_children(): child.queue_free()
 	fields = {}
 	var row = picked
 	var back = Button.new()
@@ -256,45 +264,61 @@ func fill_detail():
 		notice = ""
 		refresh())
 	detail.add_child(back)
+	# Two columns: what it is on the left, the form with its one main button on the right.
+	var columns = HBoxContainer.new()
+	columns.add_theme_constant_override("separation",24)
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	detail.add_child(columns)
+	about = VBoxContainer.new()
+	about.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	about.size_flags_stretch_ratio = 1.15
+	about.add_theme_constant_override("separation",10)
+	columns.add_child(about)
+	var card = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	card.add_theme_stylebox_override("panel",box("0f242c","2d5a68",10,16))
+	columns.add_child(card)
+	form = VBoxContainer.new()
+	form.add_theme_constant_override("separation",10)
+	card.add_child(form)
 	text("%s  %s" % [row.emoji,row.name],30,"eaf9ff",town.serif)
 	text(row.tagline,17,str(row.get("accent","#7aebe1")).trim_prefix("#"))
-	text(row.blurb,16)
+	if str(row.blurb).strip_edges()!=str(row.tagline).strip_edges(): text(row.blurb,16)   # some recipes repeat the tagline
 	var gear = ", ".join(PackedStringArray(row.get("gear",[])))
 	var skills = ", ".join(PackedStringArray(row.get("skills",[]).map(func(slug): return Catalog.skill(slug).get("name",slug))))
 	text("Uses: %s%s" % [gear if gear!="" else "chat only","   ·   Skills: "+skills if skills!="" else ""],14,"8fb0b8")
 	if kind=="classes":
 		if not row.get("starters",[]).is_empty():
 			text("Things to ask them: "+"  ·  ".join(PackedStringArray(row.starters)),14,"8fb0b8")
-		text("Name",15,"eaf9ff",town.bold)
+		text("Name",15,"eaf9ff",town.bold,form)
 		name_edit.placeholder_text = "Leave empty for a suggested name"
-		if name_edit.get_parent(): name_edit.get_parent().remove_child(name_edit)
-		detail.add_child(name_edit)
+		form.add_child(name_edit)
 		var go = Button.new()
 		go.text = "Recruit %s" % row.name
 		go.theme_type_variation = "PrimaryButton"
 		go.disabled = town.w.agents.size()>=town.w.hall.MAX_DESKS
 		go.pressed.connect(recruit)
-		detail.add_child(go)
+		form.add_child(go)
 		return
 	var cadence = Catalog.CADENCE.get(row.get("cadence",""))
 	if cadence!=null: text("A standing watch: it remembers earlier runs and reports what changed. Repeat it %s, or run it once." % cadence[2],14,"8fb0b8")
 	for p in row.get("params",[]):
-		text(p.label+("" if p.get("required",true) else "  (optional)"),15,"eaf9ff",town.bold)
+		text(p.label+("" if p.get("required",true) else "  (optional)"),15,"eaf9ff",town.bold,form)
 		var edit = LineEdit.new()
 		edit.placeholder_text = p.placeholder if p.placeholder!="" else p.get("default","")
-		detail.add_child(edit)
+		form.add_child(edit)
 		fields[p.key] = edit
-	text("Who runs it",15,"eaf9ff",town.bold)
+	text("Who runs it",15,"eaf9ff",town.bold,form)
 	runner.clear()
 	runner.add_item("Orchestrator")
 	for i in town.w.agents.size():
 		var c = town.starnet.classes.class_of(town.w.NAMES[i])
 		runner.add_item(town.w.NAMES[i]+("  ·  "+c.name if not c.is_empty() else ""))
 	runner.select(town.starnet.classes.suggest(row,town.w.NAMES.slice(0,town.w.agents.size()))+1)
-	if runner.get_parent(): runner.get_parent().remove_child(runner)
-	detail.add_child(runner)
+	form.add_child(runner)
 	var buttons = HBoxContainer.new()
-	detail.add_child(buttons)
+	form.add_child(buttons)
 	var go = Button.new()
 	go.text = "Run now"
 	go.theme_type_variation = "PrimaryButton"
