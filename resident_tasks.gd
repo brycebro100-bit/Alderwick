@@ -943,7 +943,7 @@ func on_stream_end(s,ok,why):
 	var finished = rec.status=="done" and rec.get("stopReason","end")=="end"
 	quests.settle_run(rec.runId,finished)
 	var level = growth.run_ended(name,finished,rec.status=="cancelled")
-	var recipe = str(rec.get("display_prompt","")).trim_prefix("Recipe: ") if str(rec.get("display_prompt","")).begins_with("Recipe: ") else ""
+	var recipe = str(rec.get("recipe","")).strip_edges().left(120)
 	record.run_ended(finished,recipe,int(rec.get("output_count",0)),int(rec.t0),int(rec.t1),Time.get_unix_time_from_system())
 	if level>0: w.log_event("%s reached level %d." % [name,level])
 	if rec.status=="done" and rec.get("aloud",false):

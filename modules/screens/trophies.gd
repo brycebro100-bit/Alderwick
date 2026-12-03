@@ -19,7 +19,7 @@ func copy():
 	if not recipes.is_empty():
 		body += ("\n\n" if body!="" else "")+"Recipes in use\n"+"\n".join(PackedStringArray(recipes.map(func(row):
 			return "    %s   run %s%s" % [row.name,"once" if row.uses==1 else "%d times" % row.uses,", last on "+TownRecord.day(row.last) if row.last>0 else ""])))
-	body += "\n\nLifetime record\n    Town founded:  %s\n    Tasks finished:  %d\n    Outputs made:  %d\n    Scheduled runs:  %d\n    Time residents spent working:  %s" % [
+	body += "\n\nLifetime record\n    Counts begin when this record was added.\n    Town founded:  %s\n    Tasks finished:  %d\n    Outputs made:  %d\n    Scheduled runs:  %d\n    Time residents spent working:  %s" % [
 		TownRecord.day(record.founded),record.tasks,record.outputs,record.scheduled,TownRecord.minutes_text(record.work_ms)]
 	return {"title":"Trophy case","subtitle":"%s · %s kept for good" % [TownRecord.plural(shelf.size(),"finished quest"),TownRecord.plural(recipes.size(),"recipe")],
 		"body":with_note(body),"hint":"R   Report     Esc   Close"}
