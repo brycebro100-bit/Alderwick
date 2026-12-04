@@ -15,6 +15,15 @@ func open(text=""):
 func entries():
 	return starnet.drafts.visible(starnet.connectors)+starnet.inbox.visible(starnet.connectors)
 
+func list_entries(): return entries().map(func(row): return str(row.get("title",row.get("author",row.get("name","Message"))))+(" · "+str(row.get("timestamp","")).replace("T"," ").left(16) if row.has("timestamp") else ""))
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,maxi(0,entries().size()-1))
+	displayed = {}
+	removing = null
+	note = ""
+	starnet.replies.note = ""
+
 func copy():
 	var rows = entries()
 	var body = "No messages collected yet."
@@ -43,7 +52,7 @@ func copy():
 			body = "%s · %s\n\n%s" % [from,row.timestamp,row.text]
 			hint = "↑ / ↓   Browse     R   Check channels     Esc   Close"
 			if assigned>=-1:
-				body += "\n\nPress Enter to share this text with the configured model for %s to summarize." % starnet.name_of(assigned)
+				body += "\n\nSummarizing shares this text with the configured model for %s." % starnet.name_of(assigned)
 				hint = "↑ / ↓   Browse     Enter   Summarize     R   Check channels     Esc   Close"
 	var shown = note if note!="" else starnet.replies.note
 	if shown!="": body = shown+"\n\n"+body

@@ -16,6 +16,10 @@ func _init(owner,screen_id):
 func keys(): return []
 ## {title, subtitle, body, hint} and optionally more (extra hint buttons) and rows.
 func copy(): return {}
+## Optional compact list for readers that browse a selected record.
+func list_entries(): return []
+func list_index(): return 0
+func list_select(_index): pass
 func key(_code): pass
 ## The line typed after ask(); tag says which question it answers.
 func entry(_text,_tag): pass

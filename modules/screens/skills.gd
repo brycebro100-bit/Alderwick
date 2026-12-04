@@ -2,11 +2,17 @@ extends "res://modules/screens/screen.gd"
 ## The skills bundled with Alderwick, each on or off.
 
 var index = 0
+var list_cache = []
+
+func list_entries(): return list_cache
+func list_index(): return index
+func list_select(value): index = clampi(value,0,maxi(0,list_cache.size()-1))
 
 func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER]
 
 func copy():
 	var skills = starnet.packaged_skills()
+	list_cache = skills.map(func(skill): return str(skill.name))
 	var hint = "↑ / ↓   Browse skills      K / Esc   Close"
 	if skills.is_empty():
 		return {"title":"Skills","subtitle":"","body":"No bundled skills were found.","hint":hint}

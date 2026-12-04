@@ -16,6 +16,13 @@ func entries():
 	rows.reverse()
 	return rows.filter(func(row): return row.status=="proposed")+rows.filter(func(row): return row.status=="open")+rows.filter(func(row): return row.status=="done")
 
+func list_entries(): return entries().map(func(row): return str(row.title))
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,maxi(0,entries().size()-1))
+	removing = null
+	note = ""
+
 func copy():
 	var rows = entries()
 	var body = "No quests yet. Press I to import one, or ask a resident to add one."
@@ -43,14 +50,14 @@ func copy():
 	var about = "Town planner: %s" % ("on, each look spends from your budget" if planner.state.on else "off")
 	if not planner.ready: about = "The planner's saved state could not be read."
 	if planner.state.goal!="":
-		about += "\nYour goal: %s\nT   Change goal     S   Set steps" % planner.state.goal
+		about += "\nYour goal: %s" % planner.state.goal
 		var steps = planner.state.steps
 		if not steps.is_empty():
 			var finished = steps.filter(func(item): return item.done).size()
-			about += "\n%d of %d steps done (%d%%)     F   Current step done     B   Take one back" % [finished,steps.size(),finished*100/steps.size()]
+			about += "\n%d of %d steps done (%d%%)" % [finished,steps.size(),finished*100/steps.size()]
 			var current = planner.current_step().get("id","")
 			for item in steps: about += "\n%s %s" % ["✓" if item.done else ("▶" if item.id==current else "·"),item.text]
-	elif planner.state.northStar!="": about += "\nIt guesses your goal is: %s\nG   Yes, that is it     R   No     T   Say it yourself" % planner.state.northStar
+	elif planner.state.northStar!="": about += "\nIt guesses your goal is: %s" % planner.state.northStar
 	else: about += "\nNo goal yet. Press T to set one."
 	if planner.latest()!="": about += "\nLast: "+planner.latest()
 	var more = []

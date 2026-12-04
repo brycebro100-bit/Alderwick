@@ -5,6 +5,10 @@ var resident = -1
 var index = 0
 var records = []
 
+func list_entries(): return records.map(func(row): return str(row.body).replace("\n"," "))
+func list_index(): return index
+func list_select(value): index = clampi(value,0,maxi(0,records.size()-1))
+
 func keys(): return [KEY_UP,KEY_DOWN,KEY_R]
 
 func open_for(resident_id):

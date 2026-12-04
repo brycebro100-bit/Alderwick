@@ -5,16 +5,25 @@ const SecondBrainText = preload("res://second_brain.gd")
 
 var view = "proposals"
 var index = 0
+var list_cache = []
 
 func keys(): return [KEY_UP,KEY_DOWN,KEY_K,KEY_E,KEY_X,KEY_W,KEY_L,KEY_T]
 
 func rows():
 	return starnet.brain.pending() if view=="proposals" else starnet.brain.facts().get("facts",[])
 
+func list_entries(): return list_cache
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,maxi(0,list_cache.size()-1))
+	removing = null
+	note = ""
+
 func copy():
 	var brain = starnet.brain
 	var counts = brain.stats()
 	var found = rows()
+	list_cache = found.map(func(row): return SecondBrainText.sentence(row))
 	index = clampi(index,0,maxi(0,found.size()-1))
 	var body = "No proposals waiting. Residents suggest facts with brain_propose, and when learning is on a finished task is read for facts." if view=="proposals" else "The second brain holds no facts yet. Keep a proposal to add one."
 	var subtitle = "%s · %d kept fact(s) about %d thing(s) · learning from tasks: %s" % ["Proposals" if view=="proposals" else "Kept facts",counts.get("relations",0),counts.get("entities",0),"on" if brain.learning() else "off"]

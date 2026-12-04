@@ -18,6 +18,13 @@ func runs():
 	if selected_run!=null and rows.find_custom(func(row): return is_same(row,selected_run))<0: rows.append(selected_run)
 	return rows
 
+func list_entries(): return runs().map(func(row): return str(row.get("at","")).replace("T"," ").left(16)+"  "+str(row.get("title","Untitled run")))
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,maxi(0,runs().size()-1))
+	removing = null
+	note = ""
+
 ## Stars (1 to 5, or 0 to clear) for the run shown, kept with its saved record.
 func rate(stars):
 	var rows = runs()
@@ -104,7 +111,7 @@ func copy():
 		elif row.get("usageMissing",false): cost = "at least "+cost
 		elif row.get("source")=="estimate": cost = "estimated "+cost
 		body += "\n%d tokens  ·  %s" % [tokens,cost]
-		body += "\nRating: "+("★".repeat(int(row.rating))+"☆".repeat(5-int(row.rating)) if row.get("rating") is float else "not rated. Press 1 to 5 to rate this work.")
+		body += "\nRating: "+("★".repeat(int(row.rating))+"☆".repeat(5-int(row.rating)) if row.get("rating") is float else "not rated.")
 		body += outputs_copy(row)
 		var reply = str(row.get("preview","")).strip_edges()
 		if reply!="": body += "\n\n"+reply
