@@ -73,10 +73,13 @@ func run():
  check("Multiple tasks open the crew console",t.orch_open and t.explorer.viewing==-1)
  check("Empty successful reply is explained",sn.chat_reply({"status":"done"},"").contains("no written answer"))
  check("Finish log points to Home",sn.end_message("Orchestrator",{"status":"done","prompt":"Prepare report"}).contains("See Home (F2)"))
+ t.orch_open = false
+ sn.runs.clear()
  print("Goal flow checks finished: ",failures," failure(s)")
  stage.queue_free()
  for i in 3: await process_frame
  quit(1 if failures else 0)
+
 
 
 
