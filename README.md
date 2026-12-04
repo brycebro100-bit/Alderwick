@@ -31,6 +31,10 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 
 ## Menus and controls
 
+### Omniscio Companion
+
+Open **Town menu → Connect → Companion** to check the optional Omniscio service. The connection starts off each game session; choose **Enable health check** to request public service status, **Refresh** to check again, or **Turn off** to stop. It does not save credentials or change town data. When Omniscio is offline, the screen reports that it is unavailable.
+
 Every menu follows the same layout: one highlighted main action, related actions in labelled groups, a keyboard shortcut badge on each row, and **Esc** to go back one level.
 
 | Screen | Layout |
