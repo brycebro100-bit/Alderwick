@@ -31,6 +31,7 @@ var boroughs = preload("res://boroughs.gd").new()
 var groves = preload("res://groves.gd").new()
 var hall = preload("res://hall.gd").new()
 var factory = preload("res://factory.gd").new()
+var townsfolk = preload("res://townsfolk.gd").new()
 var core = preload("res://core.gd").new()
 var walker = preload("res://walker.gd").new()
 var starnet
@@ -165,6 +166,7 @@ func _ready():
 	flush()
 	apply_kept_names()
 	for i in saved_count(): spawn_agent(i)
+	townsfolk.setup(self)
 	events.push_front([0.0,"Town opened for the morning shift."])
 	scene_ready = true
 	update_camera(1)
@@ -308,11 +310,10 @@ func add_resident():
 	spawn_agent(i)
 	var a = agents[i]
 	if fortress: fortress.equip(a)
-	recreation.prepare(a)
+	recreation.idle(a)
 	hall.rebuild()
 	a.node.position = entrance(a.place)+Vector3(stand_offset(i),0,0)
 	route_desk(a)
-	if factory.w: factory.assign()  # staff any empty workstation first
 	save_count()
 	events.push_front([seconds,NAMES[i]+" joined Alderwick and was given desk %d in the Hall." % (i+1)])
 	return true
@@ -393,6 +394,7 @@ func tick(dt):
 				for j in 6: a.tool.get_child(j).visible = j==a.place
 		a.person.pose(a.walk,0.54+0.28*sin(a.phase),dt*1.12)
 
+	townsfolk.update(dt)
 	if recreation.w!=null: recreation.update(dt)
 	if hall.root: hall.update(dt)
 	if factory.w: factory.update(dt)

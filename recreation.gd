@@ -10,6 +10,7 @@ var floats = []
 var pulses = []
 var counters = []
 var rigs = {}
+var last_used = [-1.0,-1.0,-1.0]  # when each venue last opened, so a ready pair gets the venue unused longest
 var beam
 var tokens = []
 
@@ -20,18 +21,18 @@ func setup(world,fort):
 		material.emission_enabled = true
 		material.emission = Color(c)
 		material.emission_energy_multiplier = 1.0
-	for a in w.agents: prepare(a)
+	for a in w.agents: idle(a)
+	for f in w.townsfolk.folk: prepare(f)
 	build_venues(fort)
 
-# Every resident takes breaks: any two who are ready pair up at a free venue.
-func prepare(a):
+# AI residents never take breaks here. They only carry the inert state other screens read.
+func idle(a):
 	a["leisure"] = ""
 	a["activity"] = -1
-	a["seat"] = 0
-	a["break_wait"] = 0.0
+
+# Townsfolk take the breaks: any two who are ready pair up at a free venue.
+func prepare(a):
 	if true:
-		a["break_ready"] = false
-		a["partner"] = (a.id+6)%maxi(12,w.agents.size())
 		var group = Node3D.new()
 		a.body.add_child(group)
 		rigs[a.id] = group
@@ -90,8 +91,9 @@ func build_venues(fort):
 		w.b(X[2]+(j%3-1)*0.26,0.79,13.25+(floori(j/3.0)-1)*0.29,0.23,0.025,0.25,"7892a1")
 	for j in 2: tokens.append(w.limb(w,Vector3.ZERO,Vector3(0.14,0.11,0.14),["54ebde","ffab73"][j],"cyl"))
 	w.flush()
-	for k in 3:
-		if k+6<w.agents.size(): start(k,[k,k+6],true)
+	var crew = w.townsfolk.folk
+	for k in 2:  # two venues open the day busy; the third fills as the first hands finish a trade
+		if crew.size()>2*k+1: start(k,[crew[2*k],crew[2*k+1]],true)
 
 func station(k,seat):
 	return Vector3(X[k]+(-1.05 if seat==0 else 1.05),0.115,13.25)
@@ -102,19 +104,19 @@ func log_event(s):
 
 func path_to(a,k):
 	var p = w.entrance(a.place)
-	var aisle = -1.16 if a.id<6 else 1.16
+	var aisle = w.townsfolk.aisle(a)
 	var cross = -5.25 if p.x<0 else 5.25
 	return [p+Vector3(aisle,0,0),Vector3(p.x+aisle,0.1,w.lane(a.place)),Vector3(cross,0.1,w.lane(a.place)),Vector3(cross,0.1,14.25),Vector3(station(k,a.seat).x,0.1,14.25),station(k,a.seat)]
 
 func start(k,pair,seeded):
-	sessions[k] = {"ids":pair,"elapsed":0.0,"round":0}
+	sessions[k] = {"who":pair,"elapsed":0.0,"round":0}
+	last_used[k] = w.seconds
 	for j in 2:
-		var a = w.agents[pair[j]]
+		var a = pair[j]
 		a.seat = j
 		a.partner = pair[1-j]
 		a.break_wait = 0.0
 		a.break_ready = false
-		a.at_desk = false
 		a.activity = k
 		a.path = path_to(a,k)
 		a.walk = not seeded
@@ -128,7 +130,7 @@ func arrive(a):
 	if a.leisure=="returning":
 		a.leisure = ""
 		a.activity = -1
-		a.wait = 7.0+a.id%5
+		a.wait = 7.0+a.slot%5
 		a.node.rotation.y = 0
 	else:
 		a.leisure = "playing"
@@ -138,25 +140,27 @@ func arrive(a):
 		rigs[a.id].get_child(1).visible = a.activity==1
 
 func update(dt):
-	# Residents waiting too long for a free venue give up and go back to work.
+	# Townsfolk waiting too long for a free venue give up and go back to the labs.
 	var ready = []
-	for r in w.agents:
-		if r.get("break_ready",false) and r.works==null:
+	for r in w.townsfolk.folk:
+		if r.break_ready and r.works==null:
 			r.break_wait += dt
 			if r.break_wait>25.0:
 				r.break_ready = false
 				r.break_wait = 0.0
-				r.wait = 1.0
+				w.townsfolk.next_job(r)
 			else: ready.append(r)
+	while ready.size()>=2:
+		var open = [0,1,2].filter(func(k): return not sessions.has(k))
+		if open.is_empty(): break
+		open.sort_custom(func(x,y): return last_used[x]<last_used[y])
+		start(open[0],[ready[0],ready[1]],false)
+		ready = ready.slice(2)
 	for k in 3:
-		if not sessions.has(k):
-			if ready.size()>=2:
-				start(k,[ready[0].id,ready[1].id],false)
-				ready = ready.slice(2)
-			if not sessions.has(k): continue
+		if not sessions.has(k): continue
 		var s = sessions[k]
-		var a = w.agents[s.ids[0]]
-		var partner = w.agents[s.ids[1]]
+		var a = s.who[0]
+		var partner = s.who[1]
 		if a.leisure!="playing" or partner.leisure!="playing": continue
 		s.elapsed += dt
 		var cycle = fmod(s.elapsed,4.0)/4.0
@@ -178,16 +182,16 @@ func update(dt):
 		var round_id = int(s.elapsed/6.0)
 		if round_id>s.round:
 			s.round = round_id
-			var who = w.NAMES[a.id if round_id%2 else partner.id]
-			var other = w.NAMES[partner.id if round_id%2 else a.id]
-			log_event([who+" showed "+other+" a silverfin catch.",who+" scored. "+other+" took the next turn.",who+" passed the turn to "+other+"."][k])
+			var who = (a if round_id%2 else partner).name
+			var other = (partner if round_id%2 else a).name
+			log_event(["Townsfolk "+who+" showed "+other+" a silverfin catch.","Townsfolk "+who+" scored. "+other+" took the next turn.","Townsfolk "+who+" passed the turn to "+other+"."][k])
 		if s.elapsed>=19:
 			for actor in [a,partner]:
 				rigs[actor.id].visible = false
 				actor.leisure = "returning"
 				actor.path = path_to(actor,k)
 				actor.path.reverse()
-				actor.path.append(w.entrance(actor.place)+Vector3(w.stand_offset(actor.id),0,0))
+				actor.path.append(w.townsfolk.stand(actor,actor.place))
 				actor.walk = true
 			if k==1:
 				for pulse in pulses: pulse.visible = false

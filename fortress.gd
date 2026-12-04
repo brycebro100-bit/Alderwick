@@ -48,6 +48,7 @@ func build(world):
 		workbench(j)
 	w.fortress = self
 	for a in w.agents: equip(a)
+	for f in w.townsfolk.folk: equip(f)
 
 	for j in 560:
 		var x = rng.randf_range(-104,104)

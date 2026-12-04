@@ -1,7 +1,7 @@
 extends RefCounted
 ## Alderwick Works: a buildable 3D workflow factory south of the town.
 ## A grid of blocks moves task packets: Inbox -> Conveyor -> Splitter / Merger -> Workstation -> Outbox.
-## Workstations are staffed by residents (they beam over and work the station). Layout saves to user://.
+## Workstations are staffed by townsfolk (they walk over and work the station). Layout saves to user://.
 const CELL = 1.5
 const GW = 26
 const GD = 16
@@ -109,7 +109,7 @@ void fragment(){ ALBEDO = COLOR.rgb; EMISSION = COLOR.rgb*0.55; ROUGHNESS = 0.3;
 	w.add_child(ghost)
 	load_layout()
 	rebuild()
-	assign()
+	assign(true)
 
 # ---------- static building ----------
 func build_building():
@@ -412,7 +412,7 @@ func update(dt):
 		if b.type=="station":
 			if it.t<0.5: it.t = minf(0.5,it.t+dt*SPEED)
 			elif not it.worked:
-				var staffed = b.get("worker",-1)>=0 and w.agents[b.worker].get("works_ready",false)
+				var staffed = b.get("worker",-1)>=0 and w.townsfolk.folk[b.worker].works_ready
 				b.timer += dt
 				if b.timer>=(2.6 if staffed else 8.0):
 					b.timer = 0.0
@@ -500,7 +500,7 @@ func refresh_labels():
 			var who = b.get("worker",-1)
 			if who>=0: staffed += 1
 			var busy = b.item!=null and b.item.t>=0.5 and not b.item.worked
-			b.label.text = "%s  STATION\n%s  ·  %s" % [w.ROLES[b.role].to_upper(),w.NAMES[who] if who>=0 else "UNSTAFFED","WORKING" if busy else "IDLE"]
+			b.label.text = "%s  STATION\n%s  ·  %s" % [w.ROLES[b.role].to_upper(),w.townsfolk.folk[who].name if who>=0 else "UNSTAFFED","WORKING" if busy else "IDLE"]
 			b.label.modulate = Color(w.TONES[b.role]).lightened(0.35)*1.3 if who>=0 else Color(1.6,0.7,0.4)
 		elif b.type=="inbox":
 			b.label.text = "INBOX\nqueued %d" % received
@@ -516,34 +516,26 @@ func refresh_labels():
 func worker_spot(c,r):
 	return center(c)+Vector3(0.98,0,0).rotated(Vector3.UP,yaw(r))
 
-func assign():
-	var free = w.agents.filter(func(a): return a.get("works")==null and a.get("leisure","")=="" and not a.get("break_ready",false))
+## Townsfolk take every empty workstation they can spare hands for. instant: they already stand at it (the town opening mid-shift).
+func assign(instant=false):
+	var free = w.townsfolk.available()
 	for c in blocks:
 		var b = blocks[c]
 		if b.type!="station": continue
 		if b.get("worker",-1)>=0: continue
-		if free.is_empty(): continue
-		var a = free.pop_back()
-		b.worker = a.id
-		a.works = c
-		a.works_ready = true
-		a.at_desk = false
-		a.walk = false
-		a.heading = ""
-		a.path.clear()
-		w.log_event("%s beamed to the Works to run the %s station." % [w.NAMES[a.id],w.ROLES[b.role]])
+		if free.is_empty(): return
+		var f = free.pop_back()
+		b.worker = f.slot
+		w.townsfolk.send_to_works(f,c,instant)
+		w.log_event("Townsfolk %s took the %s station at the Works." % [f.name,w.ROLES[b.role]])
 
 func release(b):
 	var who = b.get("worker",-1)
 	b.worker = -1
 	if who<0: return
-	var a = w.agents[who]
-	a.works = null
-	a.works_ready = false
-	a.node.position = w.entrance(a.place)+Vector3(w.stand_offset(a.id),0,0)
-	a.wait = 5.0
-	a.wait_total = 5.0
-	w.log_event("%s beamed back from the Works to %s." % [w.NAMES[a.id],w.PLACES[a.place]])
+	var f = w.townsfolk.folk[who]
+	w.townsfolk.release(f)
+	w.log_event("Townsfolk %s left the Works for %s." % [f.name,w.PLACES[f.place]])
 
 func pose_worker(a,dt):
 	var b = blocks.get(a.works)
