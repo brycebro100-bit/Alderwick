@@ -16,10 +16,14 @@ func _ready() -> void:
 	_http.request_completed.connect(_finished)
 
 func configure(enabled: bool, port: int = 19519) -> bool:
-	if port < 1 or port > 65535 or _busy: return false
-	_enabled = enabled
+	if port < 1 or port > 65535: return false
+	if not enabled:
+		stop()
+		_port = port
+		return true
+	if _busy: return false
+	_enabled = true
 	_port = port
-	if not enabled: _emit("disconnected")
 	return true
 
 func refresh() -> bool:
@@ -74,4 +78,5 @@ func _finished(result: int, code: int, _headers: PackedStringArray, body: Packed
 		if schema is float and schema == floor(schema): schema = int(schema)
 		if not (schema is String or schema is int or schema is float): schema = ""
 		_emit("ready" if data.ready else "unavailable", version.left(100), str(schema).left(100))
+
 

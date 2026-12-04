@@ -6,6 +6,7 @@ var server := TCPServer.new()
 var peer: StreamPeerTCP
 var request := ""
 var answer := ""
+var hold_response := false
 var events := []
 func check(label: String, value: bool) -> void:
 	print(("PASS " if value else "FAIL ") + label)
@@ -21,7 +22,7 @@ func _process(_delta: float) -> bool:
 		var available := peer.get_available_bytes()
 		if available > 0:
 			request += peer.get_utf8_string(available)
-			if request.contains("\r\n\r\n"):
+			if request.contains("\r\n\r\n") and not hold_response:
 				peer.put_data(answer.to_utf8_buffer())
 				peer.disconnect_from_host()
 				peer = null
@@ -59,6 +60,16 @@ func run() -> void:
 	await wait_finished()
 	check("unauthorized", events.size() == 2 and events[1].state == "unauthorized")
 	events.clear()
+	response("403 Forbidden", "{}")
+	bridge.refresh()
+	await wait_finished()
+	check("forbidden", events.size() == 2 and events[1].state == "forbidden")
+	events.clear()
+	response("404 Not Found", "{}")
+	bridge.refresh()
+	await wait_finished()
+	check("unsupported", events.size() == 2 and events[1].state == "unsupported")
+	events.clear()
 	response("200 OK", '{"ok":true}')
 	bridge.refresh()
 	await wait_finished()
@@ -75,9 +86,20 @@ func run() -> void:
 	check("oversized rejected", events.size() == 2 and events[1].state == "invalid")
 	events.clear()
 	bridge.refresh()
-	bridge.stop()
+	check("disable while busy succeeds", bridge.configure(false, port))
 	await create_timer(0.2).timeout
 	check("stop cancels and ignores stale completion", events.size() == 2 and events[1].state == "disconnected" and not bridge.refresh())
+	events.clear()
+	bridge.configure(true, port)
+	hold_response = true
+	response("200 OK", "{}")
+	bridge.refresh()
+	await wait_finished()
+	check("real stalled request times out", events.size() == 2 and events[1].state == "timeout" and request.contains("GET /status"))
+	hold_response = false
+	if peer != null:
+		peer.disconnect_from_host()
+		peer = null
 	server.stop()
 	events.clear()
 	bridge.configure(true, port)
@@ -86,4 +108,6 @@ func run() -> void:
 	check("offline bounded", events.size() == 2 and events[1].state in ["unavailable", "timeout"])
 	bridge.queue_free()
 	quit(1 if failures else 0)
+
+
 
