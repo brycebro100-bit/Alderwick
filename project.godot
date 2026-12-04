@@ -16,6 +16,12 @@ window/size/window_height_override=880
 window/size/mode=2
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+; Parallel first-launch shader compiles crash the D3D12 driver path (0xC0000374, ~1 in 3 fresh profiles);
+; one worker thread measured 0 of 30 crashes and no frame-rate cost (Dec 4 2026).
+[threading]
+
+worker_pool/max_threads=1
+
 [rendering]
 renderer/rendering_method="forward_plus"
 rendering_device/vsync/frame_queue_size=1
