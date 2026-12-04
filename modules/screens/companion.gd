@@ -2,6 +2,7 @@ extends "res://modules/screens/screen.gd"
 ## Explicit, session-only opt-in to the external service's public health check.
 var bridge = null
 var enabled = false
+var port = 19519
 var status = {"state":"disconnected", "app_version":"", "route_schema":""}
 
 func keys(): return [KEY_E,KEY_R]
@@ -25,7 +26,7 @@ func key(code):
 			enabled = false
 			status = {"state":"disconnected"}
 		elif ensure_bridge():
-			enabled = bridge.configure(true)
+			enabled = bridge.configure(true,port)
 			if enabled: bridge.refresh()
 			else: status = {"state":"invalid"}
 		else: status = {"state":"unavailable"}
