@@ -737,7 +737,7 @@ func show_gauge():
 	gauge.add_theme_color_override("font_color",g.colour)
 	gauge.add_theme_color_override("font_hover_color",g.colour.lightened(0.2))
 	gauge_bar.visible = g.level!="unknown"
-	handoff_button.visible = recipient>=0 and g.level in ["warn","crit"] and not town.starnet.run_active(recipient)
+	handoff_button.visible = g.level in ["warn","crit"] and not town.starnet.run_active(recipient)
 	gauge_bar.queue_redraw()
 
 func draw_gauge():
