@@ -3,6 +3,14 @@ extends "res://modules/screens/screen.gd"
 
 const TownReport = preload("res://town_report.gd")
 const TownBackup = preload("res://town_backup.gd")
+var index = 0
+const SECTIONS = ["Since your last visit","Usage","Prices","Backups"]
+
+func list_entries(): return SECTIONS
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,SECTIONS.size()-1)
+	removing = null
 
 func keys(): return [KEY_B,KEY_R,KEY_P,KEY_G,KEY_W,KEY_T,KEY_O,KEY_UP,KEY_DOWN]
 
@@ -14,18 +22,21 @@ func away_text():
 func copy():
 	var saved = TownBackup.list()
 	var away = away_text()
-	var body = "Since you last closed Alderwick\n    "+(away.replace("\n","\n    ") if away!="" else "Nothing new.")
-	body += "\n\n"+TownReport.usage(starnet.budget.ledger.get("runs",[]),Time.get_unix_time_from_system()*1000.0)
+	var since = "Since you last closed Alderwick\n    "+(away.replace("\n","\n    ") if away!="" else "Nothing new.")
+	var usage = TownReport.usage(starnet.budget.ledger.get("runs",[]),Time.get_unix_time_from_system()*1000.0)
 	var budget = starnet.budget
-	body += "\n\nPrices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Press P to fetch OpenRouter's public price list (nothing about you is sent).")
-	if budget.live_job!=null: body += "\n    Fetching…"
-	body += "\n\nBackups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
-	body += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills and outputs library. Not keys, connectors, history, work files or rewind points.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
+	var prices = "Prices\n    "+("Live list from %s (%d models)." % [Time.get_datetime_string_from_unix_time(int(budget.live_at)).replace("T"," "),budget.live.size()] if budget.live_at>0 else "Built-in list. Fetch OpenRouter's public price list without sending your data.")
+	if budget.live_job!=null: prices += "\n    Fetching…"
+	var backups = "Backups\n    "+("None yet." if saved.is_empty() else "%d saved. Newest: %s" % [saved.size(),saved[0]])
+	backups += "\n    A backup holds the town, factory, settings, dashboard, memories and personal skills and outputs library. Not keys, connectors, history, work files or rewind points.\n    Folder: "+ProjectSettings.globalize_path("user://backups")
+	var body = [since,usage,prices,backups][index]
 	return {"title":"Report","subtitle":"From saved records · no model is asked","body":with_note(body),"hint":"T   Trophy case     O   Outputs     W   While you were away     B   Back up now     R   Restore newest     P   Fetch live prices     G   Layout gallery     Esc   Close"}
 
 func key(code):
 	match code:
-		KEY_UP,KEY_DOWN: removing = null
+		KEY_UP,KEY_DOWN:
+			removing = null
+			index = step(index,code,SECTIONS.size())
 		KEY_T: town.screens.trophies.open()
 		KEY_O: town.screens.outputs.open()
 		KEY_G: town.screens.layouts.open()

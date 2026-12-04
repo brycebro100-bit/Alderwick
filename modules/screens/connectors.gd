@@ -11,6 +11,13 @@ func open(text=""):
 	index = 0
 	return super(text)
 
+func list_entries(): return starnet.connectors.summaries().map(func(row): return str(row.name))
+func list_index(): return index
+func list_select(value):
+	index = clampi(value,0,maxi(0,starnet.connectors.summaries().size()-1))
+	removing = null
+	note = ""
+
 ## What a connector does, in one line.
 func kind(row):
 	if row.kind=="mcp": return "MCP local program tools" if row.get("local",false) else "MCP server tools"
@@ -34,9 +41,9 @@ func copy():
 	elif not rows.is_empty():
 		index = clampi(index,0,rows.size()-1)
 		var row = rows[index]
-		body = "%s · %s\n%s · %s\n%s\nAllowed residents: %s\n\n%d of %d" % [
+		body = "%s · %s\n%s · %s\n%s\nAllowed residents: %s" % [
 			row.name,"Enabled" if row.enabled else "Disabled",row.id,row.host,
-			kind(row),", ".join(PackedStringArray(row.residents)),index+1,rows.size()]
+			kind(row),", ".join(PackedStringArray(row.residents))]
 	return {"title":"External connectors","subtitle":"Data and messaging","body":with_note(body),
 		"hint":"I   Import     C   Catalog     ↑ / ↓   Browse     P   Enable / disable     X   Remove     Esc   Close"}
 

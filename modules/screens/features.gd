@@ -166,21 +166,25 @@ func draw_rows(r,found,top,bottom):
 	if note!="":
 		t.label(r.position.x+30,top+t.fs(14),note,t.fs(14),"ffc65e",null,r.size.x-60)
 	top += t.fs(14)+14
-	var row_height = t.fs(15)+t.fs(13)+20
+	# Wide enough for the longest verb on any row.
+	var button_width = found.reduce(func(widest,row): return maxf(widest,t.bold.get_string_size(row.verb,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),0.0)+30
+	var room = r.size.x-40-button_width-110
+	var max_lines = 1
+	for row in found: max_lines = maxi(max_lines,t.wrapped_lines(row.detail,room,t.fs(13)).size())
+	var row_height = t.fs(15)+max_lines*(t.fs(13)+4)+20
 	var fit = maxi(1,int((bottom-top)/row_height))
 	var index = selected(found)
 	var first = clampi(index-fit+1,0,maxi(0,found.size()-fit))
-	# Wide enough for the longest verb on any row.
-	var button_width = found.reduce(func(widest,row): return maxf(widest,t.bold.get_string_size(row.verb,HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x),0.0)+30
 	for i in range(first,mini(first+fit,found.size())):
 		var row = found[i]
 		var box = Rect2(r.position.x+20,top+(i-first)*row_height,r.size.x-40,row_height-4)
 		t.panel(box,"16303b" if i==index or t.hover=="pick:"+row.id else "10232d",6,"5ef2ff" if i==index else "")
 		t.tag(box,"pick:"+row.id)
 		t.label(box.position.x+12,box.position.y+box.size.y/2+t.fs(15)*0.35,"ON" if row.on else "OFF",t.fs(15),"6dffb0" if row.on else t.MUTED,t.bold)
-		var room = box.size.x-button_width-110
 		t.label(box.position.x+76,box.position.y+t.fs(15)+5,row.name,t.fs(15),t.INK,t.bold,room)
-		t.label(box.position.x+76,box.position.y+t.fs(15)+t.fs(13)+11,row.detail,t.fs(13),t.MUTED,t.sans,room)
+		var detail_lines = t.wrapped_lines(row.detail,room,t.fs(13))
+		for line_index in detail_lines.size():
+			t.label(box.position.x+76,box.position.y+t.fs(15)+t.fs(13)+11+line_index*(t.fs(13)+4),detail_lines[line_index],t.fs(13),t.MUTED,t.sans,room)
 		if row.action!=null: t.button_bar([[row.verb,"toggle:"+row.id]],box.end.x-button_width,box.position.y+(box.size.y-t.fs(14)-14)/2,button_width)
 	if found.size()>fit:
 		t.label(r.position.x+30,bottom+t.fs(12)-2,"Rows %d–%d of %d" % [first+1,mini(first+fit,found.size()),found.size()],t.fs(12),t.MUTED,t.mono)

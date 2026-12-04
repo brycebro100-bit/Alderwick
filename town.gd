@@ -47,6 +47,10 @@ var walking_menu = preload("res://walking_menu.gd").new()
 var interview_view = preload("res://interview_view.gd").new()
 var console_section = "Crew"
 var desk_tools_open = false
+var desk_card_consent = null
+var desk_card_expanded = false
+var desk_card_page = 0
+var desk_card_pages = 1
 var progress_expanded = true
 var crew_expanded = true
 var rail_asks = {}   # resident -> [the approval card, when the rail first showed it]
@@ -76,10 +80,13 @@ func _exit_tree():
 var removing = null   # the connector or schedule that a second X press removes
 var reader_body = RichTextLabel.new()
 var reader_mode = ""
+var reader_more_open = false
 var render_scale = 1.0
 var min_font = 11         # smallest canvas size that still draws about 11 real pixels
 var card_seen = null      # the approval card on screen, and when it first appeared
 var card_since = 0
+var approval_cache_key = []
+var approval_cache = {}
 var reader_seen = 0       # what the open reader last showed, and since when
 var reader_since = 0
 var autosave = 0.0
@@ -98,6 +105,7 @@ var text_owner = []    # [screen, tag] while a screen waits for typed text
 
 func show_screen(screen):
 	reader_mode = screen.id
+	reader_more_open = false
 	reader_body.show()
 	ui.queue_redraw()
 
@@ -373,6 +381,15 @@ func chip(r,title,id,on=false):
 	label(r.get_center().x-wid/2,r.get_center().y+points*0.34,title,points,"f2fbff" if on else INK,bold)
 	tag(r,id)
 
+func close_chip(r):
+	var id = "key:%d" % KEY_ESCAPE
+	panel(r,"1d3a46" if hover==id else "112530",6,"5ef2ff" if hover==id else "2d5a68")
+	label(r.position.x+10,r.get_center().y+fs(14)*0.34,"Close",fs(14),INK,bold)
+	var badge = Rect2(r.end.x-39,r.position.y+6,31,r.size.y-12)
+	panel(badge,"19343b",3,"45626a")
+	label(badge.position.x+5,badge.get_center().y+fs(11)*0.34,"Esc",fs(11),INK,mono)
+	tag(r,id)
+
 func emblem(p,s,c):
 	for j in 3:
 		var x = p.x+s*(j-1)*0.49
@@ -393,7 +410,7 @@ func stamp(p,i):
 	if i==2: line(p+Vector2(0,-9),p+Vector2(8,-6),col,2)
 
 ## Lays out [title,id] buttons left to right, wrapping; an empty id is a group caption. Returns the height used.
-func button_bar(items,x,y,width,draw=true):
+func button_bar(items,x,y,width,draw=true,primary_id=""):
 	var points = fs(14)
 	var tall = points+14
 	var at = Vector2(x,y)
@@ -413,7 +430,7 @@ func button_bar(items,x,y,width,draw=true):
 			var r = Rect2(at.x,at.y,wide,tall)
 			if caption: label(r.position.x+4,r.position.y+points+5,item[0],points,"d9c27a",bold)
 			else:
-				var primary = item[1]=="resident_chat" or item[1]=="card:yes"
+				var primary = item[1]=="resident_chat" or item[1]=="card:yes" or item[1]==primary_id and primary_id!=""
 				panel(r,"1f7f8e" if primary else ("1d3a46" if hover==item[1] else "112530"),6,"5ef2ff" if primary or hover==item[1] else "2d5a68")
 				label(r.position.x+9,r.position.y+points+5,item[0],points,"f2fbff",bold)
 				if shortcut!="":
@@ -496,6 +513,25 @@ func restore_panel():
 	ui.queue_redraw()
 
 func click(id):
+	if id=="card:expand":
+		desk_card_expanded = true
+		desk_card_page = 0
+		ui.queue_redraw()
+		return
+	if id in ["card:previous","card:next"]:
+		desk_card_page = clampi(desk_card_page+(-1 if id=="card:previous" else 1),0,desk_card_pages-1)
+		ui.queue_redraw()
+		return
+	if id=="reader_more":
+		reader_more_open = not reader_more_open
+		ui.queue_redraw()
+		return
+	if id.begins_with("reader_list:"):
+		var screen = screens.get(reader_mode)
+		if screen: screen.list_select(int(id.get_slice(":",1)))
+		reader_more_open = false
+		ui.queue_redraw()
+		return
 	if id=="desk_tools":
 		desk_tools_open = not desk_tools_open
 		ui.queue_redraw()
@@ -531,7 +567,9 @@ func click(id):
 	elif id.begins_with("guide_task:") and reader_mode=="setup":
 		setup_task = int(id.get_slice(":",1))
 		setup_note = ""
-	elif id.begins_with("key:"): press(int(id.substr(4)))
+	elif id.begins_with("key:"):
+		reader_more_open = false
+		press(int(id.substr(4)))
 	elif id in ["card:yes","card:no"]:
 		# A card that just appeared under the pointer must not be answered by a click meant for something else.
 		var target = explorer.viewing if explorer.viewing>=0 and not orch_open else starnet.console_resident()
@@ -573,7 +611,35 @@ func screen_overlay():
 	panel(r.grow(14),"15232d",16,"3d6170")
 	ui.draw_rect(r.grow(2),Color("05090c"))
 	var ask = starnet.runs.get(id)
-	var card = approval_card(ask.consent,r.size.x-40) if ask and ask.get("consent")!=null else null
+	var consent = ask.get("consent") if ask else null
+	if not is_same(desk_card_consent,consent):
+		desk_card_consent = consent
+		desk_card_expanded = false
+		desk_card_page = 0
+	var card = approval_card(consent,r.size.x-40) if consent!=null else null
+	var card_preview = false
+	var card_paginated = false
+	desk_card_pages = 1
+	if card and not desk_card_expanded and card.height>r.size.y*0.27:
+		var line_height = fs(14)+4
+		var fit = maxi(1,int((r.size.y*0.27-card.head-10)/line_height)-1)
+		card.lines = card.lines.slice(0,fit)
+		card.lines.append("… Show all to read the full request")
+		card.height = card.head+card.lines.size()*line_height+10
+		card_preview = true
+	elif card and desk_card_expanded and card.height>r.size.y*0.40:
+		var line_height = fs(14)+4
+		var fit = maxi(1,int((r.size.y*0.40-card.head-10)/line_height)-1)
+		desk_card_pages = maxi(1,ceili(float(card.lines.size())/fit))
+		desk_card_page = clampi(desk_card_page,0,desk_card_pages-1)
+		card.lines = card.lines.slice(desk_card_page*fit,mini((desk_card_page+1)*fit,card.lines.size()))
+		card.lines.append("")
+		card.height = card.head+card.lines.size()*line_height+10
+		card_paginated = true
+	if card and (card_preview or card_paginated and desk_card_page<desk_card_pages-1):
+		card.buttons = card.buttons.filter(func(item): return item[1]!="card:yes")
+		card.buttons_width = 0.0
+		for item in card.buttons: card.buttons_width += bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,fs(14)).x+24
 	var card_bottom = r.end.y-12
 	var content_bottom = card_bottom-card.height-8 if card else r.end.y
 	preload("res://screen.gd").paint(ui,r,w,w.agents[id],content_bottom)
@@ -588,11 +654,29 @@ func screen_overlay():
 	if engine=="native" or starnet.connected(): link += "  ·  "+starnet.spend_today()
 	if explorer.mode!=explorer.View.ATLAS: chip(Rect2(r.end.x-204,r.position.y-45,104,30),"Minimize","minimize_desk")
 	chip(Rect2(r.end.x-94,r.position.y-45,90,30),"Close","key:%d" % KEY_ESCAPE)
+	panel(Rect2(r.position.x-14,r.end.y-4,r.size.x+28,58),"15232d",8,"3d6170")
 	task_edit.position = Vector2(r.position.x,r.end.y+16)
 	task_edit.size = Vector2(r.size.x-192,36)
 	if task_edit.visible: draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
-	if task_note!="" and not task_edit.visible: label(r.position.x,r.end.y+34,task_note.left(110),fs(14),"ffc65e" if not task_note.begins_with("Sent") else "6dffb0")
-	if card: draw_journal_approval(Rect2(r.position.x+20,card_bottom-92,r.size.x-40,92),ask.consent,card)
+	if task_note!="" and not task_edit.visible: label(r.position.x+360,r.end.y+34,task_note.left(110),fs(14),"ffc65e" if not task_note.begins_with("Sent") else "6dffb0",null,r.size.x-370)
+	var card_box = Rect2()
+	if card:
+		card_box = draw_journal_approval(Rect2(r.position.x+20,card_bottom-92,r.size.x-40,92),consent,card)
+		if card_preview:
+			var expand = Rect2(card_box.position.x+12,card_box.end.y-fs(14)-14,card_box.size.x-24,fs(14)+8)
+			panel(expand,"17343c",4,"5ef2ff")
+			label(expand.position.x+8,expand.position.y+fs(14)+3,"Show all · read the full request",fs(14),"5ef2ff",bold,expand.size.x-16)
+			tag(expand,"card:expand")
+		elif card_paginated:
+			var footer = Rect2(card_box.position.x+12,card_box.end.y-fs(14)-14,card_box.size.x-24,fs(14)+8)
+			panel(footer,"17343c",4,"45626a")
+			label(footer.position.x+10,footer.position.y+fs(14)+3,"Page %d / %d" % [desk_card_page+1,desk_card_pages],fs(14),INK,bold)
+			if desk_card_page>0:
+				label(footer.get_center().x-75,footer.position.y+fs(14)+3,"Previous  [PgUp]",fs(14),"5ef2ff",bold)
+				tag(Rect2(footer.get_center().x-85,footer.position.y,150,footer.size.y),"card:previous")
+			if desk_card_page<desk_card_pages-1:
+				label(footer.end.x-140,footer.position.y+fs(14)+3,"Next  [PgDn]",fs(14),"5ef2ff",bold)
+				tag(Rect2(footer.end.x-150,footer.position.y,145,footer.size.y),"card:next")
 	if not task_edit.visible:
 		var by = r.end.y+12
 		chip(Rect2(r.position.x,by,110,34),"Chat","resident_chat",true)
@@ -600,9 +684,10 @@ func screen_overlay():
 		chip(Rect2(r.position.x+236,by,110,34),"Tools  ·  Tab","desk_tools",desk_tools_open)
 		var scale = r.size.x/640.0
 		var cancel = Rect2(r.position.x+110*scale,r.position.y+171*scale,120,30)
-		panel(cancel,"322319" if hover=="key:%d" % KEY_C else "1c2022",6,"ffc65e")
-		label(cancel.position.x+15,cancel.position.y+20,"Cancel task",fs(13),"ffe2a8",bold)
-		tag(cancel,"key:%d" % KEY_C)
+		if not cancel.intersects(card_box):
+			panel(cancel,"322319" if hover=="key:%d" % KEY_C else "1c2022",6,"ffc65e")
+			label(cancel.position.x+15,cancel.position.y+20,"Cancel task",fs(13),"ffe2a8",bold)
+			tag(cancel,"key:%d" % KEY_C)
 		if desk_tools_open:
 			var tools = [key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G)]
 			var pop = Rect2(r.position.x+236,by-tools.size()*32-10,190,tools.size()*32+5)
@@ -949,9 +1034,9 @@ func orch_overlay():
 	panel(r,"0c1820f5",14,"d9c27a")
 	label(r.position.x+28,r.position.y+44,"The Orchestrator",30,"f2e2a8",serif)
 	if not task_edit.visible:
-		chip(Rect2(r.end.x-340,r.position.y+14,106,34),"Town chat","chat")
-		if explorer.mode!=explorer.View.ATLAS: chip(Rect2(r.end.x-226,r.position.y+14,110,34),"Minimize","minimize_console")
-		chip(Rect2(r.end.x-108,r.position.y+14,84,34),"Close","key:%d" % KEY_ESCAPE)
+		chip(Rect2(r.end.x-370,r.position.y+14,106,34),"Town chat","chat")
+		if explorer.mode!=explorer.View.ATLAS: chip(Rect2(r.end.x-250,r.position.y+14,110,34),"Minimize","minimize_console")
+		close_chip(Rect2(r.end.x-132,r.position.y+14,108,34))
 	var target = starnet.console_resident()
 	var rec = starnet.runs.get(target)
 	var st = "Crew ready" if rec==null else rec.status.capitalize()
@@ -963,7 +1048,10 @@ func orch_overlay():
 	var engine = rec.get("engine","core") if starnet.run_active(target) else starnet.engine_for(target)
 	label(r.position.x+30,r.position.y+72,"%s  ·  %s  ·  %s" % ["NATIVE CONNECTION" if engine=="native" else "NODE RELAY",st,starnet.spend_today()],fs(12),"d9c27a",mono,wd-60)
 	var model = str(starnet.model_for(target))
-	if model!="": label(r.position.x+30,r.position.y+96,"Model  ·  "+model,fs(12),"bfe9f5",mono,wd-60)
+	var console_note = task_note
+	if starnet.workflow and starnet.workflow.error!="": console_note = starnet.workflow.error
+	if console_note!="" and not task_edit.visible: label(r.position.x+30,r.position.y+96,console_note,fs(13),"ffc65e",sans,wd-60)
+	elif model!="": label(r.position.x+30,r.position.y+96,"Model  ·  "+model,fs(12),"bfe9f5",mono,wd-60)
 	var y = r.position.y+124
 	var column_w = 228.0
 	var command_x = r.position.x+24
@@ -1056,9 +1144,6 @@ func orch_overlay():
 	task_edit.position = Vector2(r.position.x,r.end.y+8)
 	task_edit.size = Vector2(wd-192,36)
 	if task_edit.visible: draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
-	var console_note = task_note
-	if starnet.workflow and starnet.workflow.error!="": console_note = starnet.workflow.error
-	if console_note!="" and not task_edit.visible: label(r.position.x,r.end.y+32,console_note.left(120),fs(14),"bfe9f5",null,wd)
 
 func draw_entry_actions(at):
 	chip(Rect2(at,Vector2(90,36)),"Submit","entry_submit")
@@ -1138,9 +1223,17 @@ func wrapped_lines(text,width,points=14):
 	# A few line breaks are kept; many would push the card off the screen, so they are marked instead.
 	for part in (text.split("\n") if text.count("\n")<6 else PackedStringArray([text.replace("\n"," ⏎ ")])):
 		while part!="":
-			var split = part.length()
-			while split>1 and sans.get_string_size(part.left(split),HORIZONTAL_ALIGNMENT_LEFT,-1,points).x>width:
-				split -= 1
+			var low = 1
+			var high = part.length()
+			while low<high:
+				var mid = ceili((low+high)/2.0)
+				if sans.get_string_size(part.left(mid),HORIZONTAL_ALIGNMENT_LEFT,-1,points).x<=width: low = mid
+				else: high = mid-1
+			var split = low
+			if split<part.length() and part[split]==" ": split += 1
+			elif split<part.length() and part[split-1]!=" ":
+				var word_end = part.left(split).rfind(" ")
+				if word_end>0: split = word_end+1
 			lines.append(part.left(split))
 			part = part.substr(split)
 	return lines
@@ -1150,13 +1243,17 @@ func approval_card(consent,width):
 	var title = words.title
 	var remaining = words.body
 	var points = fs(14)
+	var cache_key = [title,remaining,width,points,consent.tool]
+	if cache_key==approval_cache_key: return approval_cache.duplicate(true)
 	var buttons = [["Y  Answer" if consent.tool=="brief.ask" else "Y  Allow","card:yes"],["N  Deny","card:no"]]
 	var buttons_width = 0.0
 	for item in buttons: buttons_width += bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+24
 	var titles = wrapped_lines(title,(width-buttons_width-48)*0.92,points)
 	var lines = wrapped_lines(remaining,width-32,points)
 	var head = maxf(titles.size()*(points+4)+16,points+30)
-	return {"titles":titles,"lines":lines,"buttons":buttons,"buttons_width":buttons_width,"head":head,"height":head+lines.size()*(points+4)+10}
+	approval_cache_key = cache_key
+	approval_cache = {"titles":titles,"lines":lines,"buttons":buttons,"buttons_width":buttons_width,"head":head,"height":head+lines.size()*(points+4)+10}
+	return approval_cache.duplicate(true)
 
 ## The card grows upward from the bottom of `box`.
 func draw_journal_approval(box,consent,card=null):
@@ -1214,8 +1311,8 @@ func draw_reader():
 	var copy = screen.copy()
 	label(r.position.x+28,r.position.y+43,copy.title,31,INK,serif,wd-260)
 	if explorer.mode!=explorer.View.ATLAS:
-		chip(Rect2(r.end.x-210,r.position.y+16,105,34),"Minimize","minimize_reader")
-	chip(Rect2(r.end.x-97,r.position.y+16,74,34),"Close","key:%d" % KEY_ESCAPE)
+		chip(Rect2(r.end.x-244,r.position.y+16,105,34),"Minimize","minimize_reader")
+	close_chip(Rect2(r.end.x-131,r.position.y+16,108,34))
 	label(r.position.x+30,r.position.y+74,copy.subtitle,fs(13),MUTED,mono,wd-60)
 	line(Vector2(r.position.x+24,r.position.y+86),Vector2(r.end.x-24,r.position.y+86),"24434f")
 	var shown = [reader_mode,copy.hint,copy.get("more",""),copy.body,copy.get("rows",[]).map(func(row): return row.id)].hash()
@@ -1225,16 +1322,57 @@ func draw_reader():
 	var buttons = hint_buttons(copy.hint)
 	if copy.get("more","")!="": buttons = hint_buttons(copy.more)+buttons
 	buttons = buttons.filter(func(item): return item[1]!="key:%d" % KEY_ESCAPE)
+	var compact = reader_mode in ["quests","connectors","inbox","memory","history","report","brain","skills"]
+	var hidden = []
+	var primary_id = ""
+	if compact and not buttons.is_empty():
+		var preferred = {"quests":KEY_ENTER,"connectors":KEY_C,"inbox":KEY_ENTER,"memory":KEY_R,"history":KEY_DOWN,"report":KEY_B,"brain":KEY_K,"skills":KEY_ENTER}[reader_mode]
+		var chosen = buttons.find_custom(func(item): return item[1]=="key:%d" % preferred)
+		if chosen<0: chosen = 0
+		var primary = buttons[chosen]
+		primary_id = primary[1]
+		buttons.remove_at(chosen)
+		var visible = [primary]
+		for item in buttons:
+			if visible.size()<4: visible.append(item)
+			else: hidden.append(item)
+		buttons = visible
+		if not hidden.is_empty(): buttons.append(["More","reader_more"])
+	if hidden.is_empty(): reader_more_open = false
 	var buttons_height = button_bar(buttons,r.position.x+24,0,wd-48,false)
 	var buttons_top = r.end.y-buttons_height-14
 	line(Vector2(r.position.x+24,buttons_top-10),Vector2(r.end.x-24,buttons_top-10),"39535a")
-	button_bar(buttons,r.position.x+24,buttons_top,wd-48)
+	button_bar(buttons,r.position.x+24,buttons_top,wd-48,true,primary_id)
 	var top = r.position.y+98
-	reader_body.position = Vector2(r.position.x+30,top)
-	reader_body.size = Vector2.ZERO if copy.has("rows") else Vector2(wd-60,buttons_top-top-10)
+	var content_bottom = buttons_top-10
+	if reader_more_open and not hidden.is_empty():
+		var pop_h = hidden.size()*32+8
+		var pop = Rect2(r.end.x-270,buttons_top-pop_h-14,246,pop_h)
+		content_bottom = pop.position.y-8
+		panel(pop,"10242d",8,"5ef2ff")
+		for i in hidden.size(): command_row(Rect2(pop.position.x+5,pop.position.y+4+i*32,pop.size.x-10,29),hidden[i][0],int(hidden[i][1].substr(4)))
+	var list = screen.list_entries() if compact else []
+	var list_width = minf(260.0,wd*0.30) if not list.is_empty() else 0.0
+	if list_width>0:
+		var list_box = Rect2(r.position.x+24,top,list_width,content_bottom-top)
+		panel(list_box,"0a1921",8,"24434f")
+		var height = fs(15)+18
+		var fit = maxi(1,int((list_box.size.y-16)/height))
+		var selected = clampi(screen.list_index(),0,list.size()-1)
+		var first = clampi(selected-fit+1,0,maxi(0,list.size()-fit))
+		for i in range(first,mini(first+fit,list.size())):
+			var row = Rect2(list_box.position.x+6,list_box.position.y+8+(i-first)*height,list_width-12,height-3)
+			var id = "reader_list:%d" % i
+			if i==selected or hover==id: panel(row,"163744",5,"5ef2ff" if i==selected else "")
+			label(row.position.x+10,row.position.y+fs(15)+5,ellipsize(list[i],sans,fs(15),row.size.x-20),fs(15),INK,sans,row.size.x-20)
+			tag(row,id)
+	var detail_x = r.position.x+30+(list_width+16 if list_width>0 else 0)
+	if list_width>0: panel(Rect2(detail_x-6,top,wd-(detail_x-r.position.x)-24,content_bottom-top),"0c1b23",8,"24434f")
+	reader_body.position = Vector2(detail_x,top+8 if list_width>0 else top)
+	reader_body.size = Vector2.ZERO if copy.has("rows") else Vector2(r.end.x-detail_x-30,content_bottom-reader_body.position.y-8)
 	var aside = screen.aside(r,top)
 	if aside>0: reader_body.size.x = wd-60-aside-24
-	if copy.has("rows"): screen.draw_rows(r,copy.rows,top,buttons_top-fs(12)-8)
+	if copy.has("rows"): screen.draw_rows(r,copy.rows,top,content_bottom-fs(12)-8)
 	if reader_body.text!=copy.body:
 		reader_body.text = copy.body
 		if copy.body!="": reader_body.scroll_to_line(0)
@@ -1400,6 +1538,11 @@ func reader_input(e):
 				screens.features.key(KEY_UP if e.button_index==MOUSE_BUTTON_WHEEL_UP else KEY_DOWN)
 			overlay_mouse(e)
 		if e is InputEventKey and e.pressed and (not e.echo or e.keycode in [KEY_UP,KEY_DOWN]):
+			if reader_more_open and e.keycode==KEY_ESCAPE:
+				reader_more_open = false
+				ui.queue_redraw()
+				get_viewport().set_input_as_handled()
+				return true
 			var screen = screens.get(reader_mode)
 			if screen and e.keycode in screen.keys():
 				screen.key(e.keycode)
@@ -1518,10 +1661,34 @@ func desk_input(e):
 			return true
 		if e is InputEventKey and e.pressed and not e.echo:
 			match e.keycode:
+				KEY_PAGEUP,KEY_PAGEDOWN:
+					if desk_card_expanded and desk_card_pages>1:
+						click("card:previous" if e.keycode==KEY_PAGEUP else "card:next")
 				KEY_TAB: desk_tools_open = not desk_tools_open
 				KEY_Y,KEY_N:
 					var rec = starnet.runs.get(explorer.viewing)
 					if rec and rec.get("consent")!=null:
+						if e.keycode==KEY_Y:
+							if not is_same(desk_card_consent,rec.consent):
+								desk_card_consent = rec.consent
+								desk_card_expanded = false
+								desk_card_page = 0
+							var desk_width = minf(size.x-90,(size.y-150)*16.0/9.0)
+							var desk_height = desk_width*9.0/16.0
+							var full_card = approval_card(rec.consent,desk_width-40)
+							if not desk_card_expanded and full_card.height>desk_height*0.27:
+								desk_card_expanded = true
+								ui.queue_redraw()
+								get_viewport().set_input_as_handled()
+								return true
+							if full_card.height>desk_height*0.40:
+								var fit = maxi(1,int((desk_height*0.40-full_card.head-10)/(fs(14)+4))-1)
+								desk_card_pages = maxi(1,ceili(float(full_card.lines.size())/fit))
+							if desk_card_expanded and desk_card_page<desk_card_pages-1:
+								desk_card_page += 1
+								ui.queue_redraw()
+								get_viewport().set_input_as_handled()
+								return true
 						if e.keycode==KEY_N: starnet.answer_consent(explorer.viewing,"deny")
 						elif rec.consent.tool=="brief.ask":
 							task_mode = "answer"
