@@ -331,7 +331,7 @@ const GAME_SAVE = "user://alderwick_save.json"
 func save_game():
 	if get_tree().root.get_meta("headless_test",false): return
 	var data = {"version":1,"seconds":seconds,"night":night,"events":events.slice(0,64),
-		"done":agents.map(func(a): return a.get("done",0)),
+		"real_done":agents.map(func(a): return a.get("done",0)),
 		"factory":{"received":factory.received,"delivered":factory.delivered}}
 	var f = FileAccess.open(GAME_SAVE,FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(data))
@@ -346,7 +346,7 @@ func load_game():
 	for e in d.get("events",[]):
 		if typeof(e)==TYPE_ARRAY and e.size()==2: loaded.append([float(e[0]),str(e[1])])
 	if not loaded.is_empty(): events = loaded
-	var done = d.get("done",[])
+	var done = d.get("real_done",[])   # old done totals counted simulated work
 	for i in mini(done.size(),agents.size()): agents[i].done = int(done[i])
 	var fc = d.get("factory",{})
 	factory.received = int(fc.get("received",0))
