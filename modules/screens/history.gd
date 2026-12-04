@@ -6,7 +6,7 @@ var index = 0
 var selected_run = null
 var query = ""
 
-func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_R,KEY_S,KEY_C,KEY_P]
+func keys(): return [KEY_UP,KEY_DOWN,KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_R,KEY_S,KEY_C,KEY_P,KEY_E]
 
 func open_for(resident_id):
 	resident = resident_id
@@ -53,7 +53,8 @@ func rate(stars):
 	if level>0: starnet.w.log_event("%s reached level %d." % [who,level])
 
 func key(code):
-	if code==KEY_P:
+	if code==KEY_E: learn()
+	elif code==KEY_P:
 		reuse_prompt()
 	elif code==KEY_S:
 		ask("Search past runs by task, result, model or output path. Leave blank to show all runs.",query,"search")
@@ -144,6 +145,16 @@ func reuse_prompt():
 	if prompt.source=="conversation": note = "Loaded the matching original message into %s's composer. It has not been sent." % name
 	elif prompt.source=="saved title may be shortened": note = "Loaded the saved task title into %s's composer. This older record may contain only the first 160 characters. It has not been sent." % name
 	else: note = "Loaded the saved task text into %s's composer. It has not been sent." % name
+
+func can_learn(row):
+	return row.get("end","")=="error" or str(row.get("problem",""))!="" or (row.get("rating") is float and row.rating>0 and row.rating<=2)
+
+## Asks the resident once what to do differently; the lessons wait in the Second Brain for the player.
+func learn():
+	var rows = runs()
+	if rows.is_empty(): return
+	var row = rows[clampi(index,0,rows.size()-1)]
+	note = starnet.learn_from_run(row,func(text): note = text)
 
 func rewind():
 	var rows = runs()
@@ -242,7 +253,7 @@ func copy():
 	var legacy_body = (meta+"\n\n"+heading+"\n\n"+body.strip_edges()) if heading!="" else body
 	if notice!="" and heading!="": legacy_body = notice+"\n\n"+meta+"\n\n"+heading+"\n\n"+body.trim_prefix(notice+"\n\n").strip_edges()
 	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"heading":heading,"meta":meta,"body":with_note(legacy_body),"display_body":display_body,
-		"hint":"↑ / ↓   Browse     P   Reuse prompt     S   Search%s     1-5   Rate     R   Rewind     J / Esc   Close" % (" · C   Clear" if query!="" else "")}
+		"hint":"↑ / ↓   Browse     P   Reuse prompt     %sS   Search%s     1-5   Rate     R   Rewind     J / Esc   Close" % ["E   Learn from this     " if not rows.is_empty() and can_learn(rows[index]) and not rows[index].get("lessons",false) else "",(" · C   Clear" if query!="" else "")]}
 
 func outputs_copy(row):
 	var sections = PackedStringArray()
