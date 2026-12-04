@@ -96,6 +96,7 @@ var classes = preload("res://starnet_catalog.gd").new()   # the StarNet class ea
 var growth = preload("res://resident_growth.gd").new()     # each resident's level, confidence and reliability
 var record = preload("res://town_record.gd").new()
 var brain = SecondBrain.new()
+var panel = preload("res://panel.gd").new()   # the review panel: residents answer, then vote
 var brain_jobs = {}       # helper number -> who finished the task being read
 var launched_pid = -1
 var launches = []          # when the relay was started, to stop a restart loop
@@ -286,6 +287,7 @@ func _process(dt):
 	for stream in streams.duplicate(): stream.step()
 	sync_delegated_consent()
 	if workflow: workflow.step(self)
+	panel.step()
 	step_task_queues()
 	inbox.step(connectors)
 	replies.collect()
@@ -800,6 +802,7 @@ func hand_on(flow):
 
 func start_workflow(manifest):
 	if workflow and workflow.status=="running": return "A workflow is already running."
+	if panel.active(): return "A review panel is running."
 	if not finish_wall_schedule(): return "The previous scheduled run is still closing."
 	if run_active(-1): return "Finish the Orchestrator's current task before starting a workflow."
 	var candidate = TaskWorkflow.new()
