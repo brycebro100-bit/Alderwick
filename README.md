@@ -21,6 +21,20 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 - Optional model providers, connectors, and resident tools.
 - Town backups and bounded rewind points for resident work files.
 
+## Menus and controls
+
+Every menu follows the same layout: one highlighted main action, related actions in labelled groups, a keyboard shortcut badge on each row, and **Esc** to go back one level.
+
+| Screen | Layout |
+| --- | --- |
+| Title and Pause | Vertical lists grouped as Play/Town/System or Town/Game. Quit and Save & quit sit apart from the rest. Use the arrow keys or Tab, then Enter. |
+| Settings | Display, Movement, Audio, Core and AI connection tabs, with on/off pills and sliders. |
+| Town menu | A compact launcher at the top right that opens a grouped panel: Explore, Crew, Work, Connect and System. **Esc** closes it before opening Pause. |
+| Crew rail | Shows working residents and residents who need you, each with Allow/Deny where needed. Idle residents fold into one "+N idle" row. |
+| Orchestrator | A command column on the left (Crew, Town tools, Orchestrator, Settings), the conversation in the middle with one **Message** button, and the crew board on the right. |
+| Resident desk | Chat and Steer, a **Tab** Tools popover (Helpers, Memory, History, Model, Engine), Previous/Next in the header, and Cancel task inside the task card. |
+| Reader screens | A list on the left and details on the right, one main action, a few secondary actions, and **More** for the rest. |
+
 ## Tech stack
 
 | Component | Technology |
