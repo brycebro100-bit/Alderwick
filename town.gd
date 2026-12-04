@@ -276,6 +276,9 @@ func _ready():
 	add_child(menu)
 	town_chat.town = self
 	add_child(town_chat)
+	var attention = preload("res://attention.gd").new()
+	attention.town = self
+	add_child(attention)
 	starnet_panel.town = self
 	add_child(starnet_panel)
 	reader_body.visibility_changed.connect(func():
