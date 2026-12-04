@@ -35,16 +35,18 @@ func kind(row):
 
 func copy():
 	var rows = starnet.connectors.summaries()
+	var heading = ""
+	var meta = ""
 	var body = "No connectors configured."
 	if not starnet.connectors.readable:
 		body = "The connector settings could not be read."
 	elif not rows.is_empty():
 		index = clampi(index,0,rows.size()-1)
 		var row = rows[index]
-		body = "%s · %s\n%s · %s\n%s\nAllowed residents: %s" % [
-			row.name,"Enabled" if row.enabled else "Disabled",row.id,row.host,
-			kind(row),", ".join(PackedStringArray(row.residents))]
-	return {"title":"External connectors","subtitle":"Data and messaging","body":with_note(body),
+		heading = str(row.name)
+		meta = "%s · %s · %s" % ["Enabled" if row.enabled else "Disabled",row.id,row.host]
+		body = "%s\n\nAllowed residents: %s" % [kind(row),", ".join(PackedStringArray(row.residents))]
+	return {"title":"External connectors","subtitle":"Data and messaging","heading":heading,"meta":meta,"body":with_note(body),
 		"hint":"I   Import     C   Catalog     ↑ / ↓   Browse     P   Enable / disable     X   Remove     Esc   Close"}
 
 func key(code):

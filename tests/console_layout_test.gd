@@ -105,6 +105,11 @@ func run():
 	town._input(key)
 	check("Escape closes tools before the desk",not town.desk_tools_open and town.explorer.viewing==0)
 	town.starnet.runs[0] = {"resident":0,"agent":"Resident","prompt":"Review","text":"","lines":[],"status":"running","engine":"native","usd":0.0,"tools":0,"started":0,"consent":{"tool":"send_channel","label":"Review request","outbound":"Long request ".repeat(120)}}
+	await click("desk_tools")
+	var first_tool = await area("key:%d" % KEY_F6)
+	var last_tool = await area("key:%d" % KEY_G)
+	var pop_area = first_tool.merge(last_tool).grow(5)
+	check("Tools do not cover approval",first_tool.has_area() and last_tool.has_area() and not pop_area.intersects(await area("card:expand")))
 	check("Long approval is capped with a Show all control",(await area("card:expand")).has_area())
 	check("Approval waits until the full request is visible",not (await area("card:yes")).has_area())
 	check("Show all reveals the approval pages",await click("card:expand") and town.desk_card_expanded and not (await area("card:expand")).has_area() and ((await area("card:yes")).has_area() or (await area("card:next")).has_area()))

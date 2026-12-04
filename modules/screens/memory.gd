@@ -24,7 +24,7 @@ func copy():
 		index = clampi(index,0,records.size()-1)
 		body = str(records[index].body)
 		subtitle += "  ·  %d of %d" % [index+1,records.size()]
-	return {"title":starnet.name_of(resident)+" · Memory","subtitle":subtitle,"body":body,
+	return {"title":starnet.name_of(resident)+" · Memory","subtitle":subtitle,"heading":"Saved memory" if not records.is_empty() else "","meta":starnet.name_of(resident) if not records.is_empty() else "","body":body,
 		"hint":"↑ / ↓   Browse     R   Refresh     M / Esc   Close"}
 
 func key(code):
