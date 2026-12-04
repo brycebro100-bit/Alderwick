@@ -33,7 +33,7 @@ var hall = preload("res://hall.gd").new()
 var factory = preload("res://factory.gd").new()
 var core = preload("res://core.gd").new()
 var walker = preload("res://walker.gd").new()
-var life = preload("res://agent_life.gd").new()
+var life = preload("res://agent_life.gd").new(self)
 var starnet
 var quality = 0
 var fortress
@@ -272,7 +272,6 @@ func add_resident():
 	return true
 
 func spawn_agent(i):
-	life.w = self
 	name_for(i)
 	var n = Node3D.new()
 	add_child(n)

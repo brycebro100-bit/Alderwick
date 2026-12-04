@@ -28,6 +28,9 @@ var hall_door = -1
 var hall_desks = -1
 var built = false
 
+func _init(world):
+	w = world
+
 func point(id,p):
 	astar.add_point(id,p)
 
@@ -265,6 +268,9 @@ func roam(a,L):
 		var away = flat(from-partner.node.position).normalized()
 		if away==Vector3.ZERO: away = Vector3(0,0,1)
 		a.path[-1] = Vector3(partner.node.position.x,Y,partner.node.position.z)+away*0.9
+		var far = 0.0   # the partner is asked to wait until the walker is there
+		for i in a.path.size(): far += a.path[i].distance_to(a.path[i-1] if i>0 else a.node.position)
+		pl.timer = maxf(pl.timer,far/SPEED+6.0)
 		a.walk = true
 		return
 	var k = pick_spot(a,L)
@@ -320,7 +326,7 @@ func arrived(a,L):
 		var partner = w.agents[L.meet]
 		var P = life(partner)
 		L.meet = null
-		if P.mode=="stay" and not partner.walk and P.chat==null and P.want=="idle":
+		if P.mode=="stay" and not partner.walk and P.chat==null and P.want=="idle" and partner.node.position.distance_to(a.node.position)<1.4:
 			var time = L.rng.randf_range(5.0,9.0)
 			L.chat = partner.id
 			P.chat = a.id

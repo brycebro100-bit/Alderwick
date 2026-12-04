@@ -73,7 +73,7 @@ static func paint(ci,r,w,a,content_bottom=INF):
 	if run and not (run.status in ["starting","running"]) and w.seconds-run.started>900: run = null
 	if run:
 		var live = run.status in ["starting","running"]
-		st = ["TASK " + ("RUN" if live else run.status.to_upper().left(6)), GREEN if live else (CYAN if run.status in ["done","completed"] else Color("ff8a7a"))]
+		st = ["NEEDS YOU", AMBER] if run.get("consent")!=null else ["TASK " + ("RUN" if live else run.status.to_upper().left(6)), GREEN if live else (CYAN if run.status in ["done","completed"] else Color("ff8a7a"))]
 	var linked = sn.agent_for(a.id) if sn and sn.native_ready() else null
 	var tone = Color(w.TONES[a.id%6])
 	var name = w.NAMES[a.id]

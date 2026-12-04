@@ -68,6 +68,8 @@ func run():
 	var last_yaw = {}
 	var last_pos = {}
 	var seated_at = -1.0
+	var chats = 0
+	var chat_gap = 0.0
 	for step in int(240.0/DT):
 		w.tick(DT)
 		for a in w.agents:
@@ -79,6 +81,9 @@ func run():
 			else: stuck[a.id] = 0.0
 			longest = maxf(longest,stuck[a.id])
 			last_pos[a.id] = a.node.position
+			if a.life.chat!=null:
+				chats += 1
+				chat_gap = maxf(chat_gap,a.node.position.distance_to(w.agents[a.life.chat].node.position))
 			if a.id>=2 and a.life.spot>=0: visited[a.id] = visited.get(a.id,{}).merged({a.life.spot:true})
 		if seated_at<0.0 and w.agents[0].at_desk: seated_at = w.seconds
 	var a0 = w.agents[0]
@@ -98,6 +103,7 @@ func run():
 	for id in visited: for k in visited[id]: kinds[w.life.spots[k].kind] = true
 	check("Roaming covers streets, benches, lab doors and more",kinds.size()>=4)
 	check("No walker stands frozen for long while walking",longest<3.0)
+	check("Free residents sometimes stop and chat, standing close (widest %.2f m)" % chat_gap,chats>0 and chat_gap<1.5)
 	check("Nobody walked through a building or a tree",inside==0)
 	check("Turning is smooth (at most %.3f rad per frame)" % (Walker.TURN*DT),worst_turn<=Walker.TURN*DT+0.01)
 	check("The free residents are doing something plain",w.agents.slice(2).all(func(a): return w.life.describe(a)!="" and not w.life.describe(a).contains("desk")))
