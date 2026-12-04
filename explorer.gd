@@ -253,7 +253,7 @@ func inspect():
 		if not a.walk and a.leisure=="": visited[a.place] = true
 	elif nearest_neighbor>=0:
 		interaction = w.boroughs.locals[nearest_neighbor].name+"  ·  "+district()
-		detail = ["The bridges lead across the canal to the waterfront residences.","The old common is through the western gate.","I like this walk when the train is passing overhead."][nearest_neighbor%3]
+		detail = w.boroughs.local_line(nearest_neighbor,visited)
 	elif nearest_site>=0:
 		interaction = w.PLACES[nearest_site]
 		detail = w.JOBS[nearest_site]+". Assigned residents: "+w.NAMES[nearest_site]+" and "+w.NAMES[nearest_site+6]+"."

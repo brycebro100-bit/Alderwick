@@ -3,6 +3,7 @@ extends RefCounted
 const NAMES = ["Meridian Quay","Glass Gardens","Relay Heights","Lantern Ward"]
 const CENTRES = [Vector3(36,0,2),Vector3(-45,0,1),Vector3(8,0,-35),Vector3(-10,0,35)]
 const LOCAL_NAMES = ["Miko","Sora","Kit","Rae","Wren","Tali","Yuna","Noor","Orin","Lux","Ari","Sol"]
+const LOCAL_GREETINGS = ["Along the quay,", "From this promenade,", "Across the waterfront,", "By the gardens,", "From the garden path,", "Near these gardens,", "Along the northern road,", "Under the railway,", "From Relay Heights,", "Along Lantern Ward,", "From the south road,", "Near the southern gate,"]
 var locals = []
 var w
 var fort
@@ -10,6 +11,21 @@ var road_material
 var train
 var minutes = 0.0
 var trees = []
+
+func local_line(index,visited):
+	var origin = locals[index].node.position
+	var nearest = -1
+	var best = INF
+	for i in w.PLACES.size():
+		if visited.has(i): continue
+		var distance = origin.distance_squared_to(w.entrance(i))
+		if distance<best:
+			best = distance
+			nearest = i
+	if nearest<0: return "You've found every workplace. The atlas can help you revisit them."
+	var delta = w.entrance(nearest)-origin
+	var direction = ("east" if delta.x>0 else "west") if abs(delta.x)>abs(delta.z) else ("south" if delta.z>0 else "north")
+	return LOCAL_GREETINGS[index%LOCAL_GREETINGS.size()]+" "+w.PLACES[nearest]+" is "+direction+" of here. Look for it on your atlas."
 
 func build(world,f):
 	w = world

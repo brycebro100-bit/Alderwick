@@ -438,7 +438,8 @@ func save_game():
 	if get_tree().root.get_meta("headless_test",false): return
 	var data = {"version":1,"seconds":seconds,"night":night,"events":events.slice(0,64),
 		"done":agents.map(func(a): return a.get("done",0)),
-		"factory":{"received":factory.received,"delivered":factory.delivered}}
+		"factory":{"received":factory.received,"delivered":factory.delivered},
+		"visited_workplaces":get_meta("explorer").visited.keys() if has_meta("explorer") else []}
 	var f = FileAccess.open(GAME_SAVE,FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(data))
 
@@ -454,6 +455,13 @@ func load_game():
 	if not loaded.is_empty(): events = loaded
 	var done = d.get("done",[])
 	for i in mini(done.size(),agents.size()): agents[i].done = int(done[i])
+	if has_meta("explorer"):
+		var visited = get_meta("explorer").visited
+		visited.clear()
+		var ids = d.get("visited_workplaces",[])
+		if typeof(ids)==TYPE_ARRAY:
+			for id in ids:
+				if (typeof(id)==TYPE_INT or typeof(id)==TYPE_FLOAT) and float(id)==float(int(id)) and int(id)>=0 and int(id)<PLACES.size(): visited[int(id)] = true
 	var fc = d.get("factory",{})
 	factory.received = int(fc.get("received",0))
 	factory.delivered = int(fc.get("delivered",0))
