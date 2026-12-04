@@ -7,7 +7,7 @@ const GROUPS = {
 	"Explore": [["Town map","map"],["Town chat","chat"],["Home screen","work_home"],["Change camera","camera"],["Return to ward","home"],["Field post","post"],["Help","help"]],
 	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
 	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
-	"Connect": [["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
+	"Connect": [["Companion","companion"],["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
 	"System": [["Settings","settings"],["AI connection","ai"],["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
 }
 ## The key that does the same thing, shown on the row.
@@ -119,7 +119,7 @@ func open_action(t,id):
 		"memory","history": t.screens[id].open_for(resident)
 		"work_home": t.screens.home.open()
 		"dashboard": t.screens.widgets.open()
-		"skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
+		"companion","skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
 		"connections": t.screens.connectors.open()
 		"setup": t.open_setup()
 		"save":

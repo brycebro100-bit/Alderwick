@@ -31,6 +31,10 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 
 ## Menus and controls
 
+### Omniscio Companion
+
+Open **Town menu → Connect → Companion** to check the optional Omniscio service. The connection starts off each game session; choose **Enable health check** to request public service status, **Refresh** to check again, or **Turn off** to stop. It does not save credentials or change town data. When Omniscio is offline, the screen reports that it is unavailable.
+
 Every menu follows the same layout: one highlighted main action, related actions in labelled groups, a keyboard shortcut badge on each row, and **Esc** to go back one level.
 
 | Screen | Layout |
@@ -79,7 +83,13 @@ The game keeps its settings and town data in Godot's user data directory. Provid
 
 ### Build
 
-Use the team's Godot export and packaging workflow for releases. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
+Install the Godot 4.7.2 export templates, then build the 64-bit Windows release from the project root:
+
+```powershell
+godot --headless --path . --export-release "Windows Desktop" ..\Alderwick.exe
+```
+
+The `Windows Desktop` preset embeds the project data in the executable. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
 
 ### Home screen check
 
