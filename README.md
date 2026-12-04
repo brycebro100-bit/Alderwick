@@ -15,6 +15,9 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 ## Features
 
 - Home screen with quick actions for starting work, checking live tasks, answering requests, and reviewing results.
+- A **Latest result** line on Home shows the most recent finished task (Orchestrator or resident): who, the goal, Finished / Failed with the reason / Cancelled, and how long ago. Choose it, or press **L**, to open the chat where the full answer is. Before anything has finished it says so.
+- With two or more tasks running, **Check progress** names who is working (for example "Orchestrator and Mira working") and opens the Orchestrator console with the whole crew board. One running task still opens straight to its desk.
+- When a task ends, the field log says where to look: "Mira finished: <goal>. See Home (F2)." or "Mira could not finish <goal>: <reason>. Open Home (F2) to try again." A chat task that finishes without writing an answer says so instead of reporting a failure.
 - Live Home totals for daily spending, waiting requests, and saved outputs. Open Home with **F2**, the town menu, or the map's Home button.
 - Resident tasks, run history, ratings, and work files.
 - A town interface with recruiting, resident growth, and a quest log.
@@ -76,4 +79,4 @@ Use the team's Godot export and packaging workflow for releases. Keep the render
 
 ### Home screen check
 
-Run `tests/home_screen_test.gd` with Godot's `--headless --path . --script` options and `APPDATA` pointing to an isolated folder named `home-test-data`. The check uses fixture data and makes no model requests. It covers navigation, output filters, live counts, and card layout at three window sizes.
+Run `tests/home_screen_test.gd` with Godot's `--headless --path . --script` options and `APPDATA` pointing to an isolated folder named `home-test-data`. The check uses fixture data and makes no model requests. It covers navigation, output filters, live counts, card layout at three window sizes, the Latest result line (goal, outcome words, age, where it opens), the multi-task progress card and its crew console, and the wording of the field-log finish and failure messages.
