@@ -113,6 +113,10 @@ func run():
 	check("Latest result shows the goal the player typed",latest.goal=="Draft the launch email")
 	check("Latest result states a failure and its reason",latest.outcome=="Failed: The provider refused the request")
 	check("Latest result says how long ago",t.screens.needs.age(latest.ts)=="5 min ago")
+	for early in [["max_turns","Stopped early: it reached its turn limit"],["budget","Stopped early: the budget ran out"],["no_progress","Stopped early: it kept repeating itself"]]:
+		sn.budget.ledger.runs[1].end = early[0]
+		home.open()
+		check("A run cut short by %s reads as stopped early, not failed" % early[0],home.summary().latest.outcome==early[1])
 	sn.budget.ledger.runs[1].end = "cancelled"
 	home.open()
 	check("A cancelled task reads as Cancelled",home.summary().latest.outcome=="Cancelled")
@@ -135,6 +139,12 @@ func run():
 	check("The finish message names the goal and Home",sn.end_message("Mira",done)=="Mira finished: Prepare the weekly report. See Home (F2).")
 	check("A finished run with no written answer is not reported as a failure",not sn.chat_reply(done,"  ").contains("did not finish") and sn.chat_reply(done,"  ").contains("no written answer"))
 	check("A finished run shows its reply in the chat",sn.chat_reply(done,"All set.")=="All set.")
+	var cut_short = fixture(0)
+	cut_short.status = "done"
+	cut_short.stopReason = "max_turns"
+	check("A run stopped at its turn limit is not announced as finished",sn.end_message("Mira",cut_short)=="Mira stopped early on Prepare the weekly report: it reached its turn limit. See Home (F2).")
+	cut_short.stopReason = "end"
+	check("A run that ended normally still reads as finished",sn.end_message("Mira",cut_short).contains("finished:"))
 	var broken = fixture(0)
 	broken.status = "failed"
 	broken.error = "The provider refused the request."
