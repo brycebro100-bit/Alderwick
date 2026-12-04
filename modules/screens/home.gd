@@ -2,8 +2,8 @@ extends "res://modules/screens/screen.gd"
 ## Read-only starting point; every action reuses an existing work or review screen.
 const ACTIONS = ["start", "progress", "needs", "outputs"]
 const LATEST_HEIGHT = 56
-const BACKGROUND_TITLES = ["Quest refresh.","A task has finished.","Draft a proposal"]   # town housekeeping, not the player's goals
-const OUTCOMES = {"error":"Failed: something went wrong","max_turns":"Failed: it reached its turn limit","budget":"Failed: it was stopped by the budget","no_progress":"Failed: it kept repeating itself"}
+const QuestRefresh = preload("res://quest_refresh.gd")
+const BACKGROUND_TITLES = [QuestRefresh.PROMPT,"A task has finished.","Draft a proposal"]   # town housekeeping, not the player's goals
 var index = 0
 var sampled_at = -100000
 var snapshot = {}
@@ -54,10 +54,10 @@ func latest_result():
 		var outcome = str(row.get("end",""))
 		var result = "Finished"
 		if outcome=="cancelled": result = "Cancelled"
-		elif OUTCOMES.has(outcome):
-			result = OUTCOMES[outcome]
+		elif starnet.STOPPED_EARLY.has(outcome): result = "Stopped early: "+starnet.STOPPED_EARLY[outcome]
+		elif outcome=="error":
 			var reason = str(row.get("problem","")).strip_edges().replace("\n"," ")
-			if outcome=="error" and reason!="": result = "Failed: "+reason.left(80)
+			result = "Failed: "+(reason.left(80) if reason!="" else "something went wrong")
 		goal = goal.replace("\n"," ")
 		return {"who":who if who!="" else "Someone","goal":(goal.left(70)+("…" if goal.length()>70 else "")) if goal!="" else "a task",
 			"outcome":result,"ts":float(row.get("ts",0))}
@@ -182,6 +182,6 @@ func draw_latest(box,latest):
 		return
 	t.tag(box,"toggle:latest")
 	var age = town.screens.needs.age(latest.ts)
-	var failed = latest.outcome.begins_with("Failed")
+	var tone = "ff8a7a" if latest.outcome.begins_with("Failed") else ("ffc65e" if latest.outcome.begins_with("Stopped early") else "9fe8c0")
 	t.label(box.position.x+16,box.position.y+23,"Latest result  ·  %s  ·  %s" % [latest.who,age] if age!="" else "Latest result  ·  "+latest.who,t.fs(14),t.INK,t.bold,box.size.x-32)
-	t.label(box.position.x+16,box.position.y+44,"%s  —  %s   (L to open)" % [latest.outcome,latest.goal],t.fs(13),"ff8a7a" if failed else "9fe8c0",t.sans,box.size.x-32)
+	t.label(box.position.x+16,box.position.y+44,"%s  —  %s   (L to open)" % [latest.outcome,latest.goal],t.fs(13),tone,t.sans,box.size.x-32)

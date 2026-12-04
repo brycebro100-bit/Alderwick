@@ -22,6 +22,7 @@ const Channels = preload("res://channels.gd")
 const ChannelDrafts = preload("res://channel_drafts.gd")
 const Quests = preload("res://quests.gd")
 const QuestRefresh = preload("res://quest_refresh.gd")
+const STOPPED_EARLY = {"max_turns":"it reached its turn limit","budget":"the budget ran out","no_progress":"it kept repeating itself"}   # runs that end "done" but cut short; Home uses the same words
 const Widgets = preload("res://widgets.gd")
 const Webhooks = preload("res://webhooks.gd")
 const RemoteAccess = preload("res://remote_access.gd")
@@ -1033,6 +1034,7 @@ func chat_reply(rec,reply):
 func end_message(name,rec):
 	var goal = str(rec.get("display_prompt",rec.prompt)).strip_edges().replace("\n"," ")
 	goal = goal.left(40).strip_edges()+("…" if goal.length()>40 else "")
+	if STOPPED_EARLY.has(rec.get("stopReason","")) and rec.status in ["done","completed"]: return "%s stopped early on %s: %s. See Home (F2)." % [name,goal,STOPPED_EARLY[rec.stopReason]]
 	if rec.status=="done" or rec.status=="completed": return "%s finished: %s. See Home (F2)." % [name,goal]
 	if rec.status=="cancelled": return "%s stopped: %s. See Home (F2)." % [name,goal]
 	var why = str(rec.error if rec.error!="" else rec.status).strip_edges().replace("\n"," ").left(80)
