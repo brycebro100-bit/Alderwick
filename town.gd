@@ -1268,10 +1268,8 @@ func approval_card(consent,width):
 	var cache_key = [title,remaining,width,points,consent.tool]
 	if cache_key==approval_cache_key: return approval_cache.duplicate(true)
 	var buttons = [["Y  Answer" if consent.tool=="brief.ask" else "Y  Allow","card:yes"],["N  Deny","card:no"]]
-	if consent.tool!="brief.ask":
-		if starnet.grants.refused(consent.tool): remaining += "
-Always is not available for this action."
-		else: buttons.insert(1,["Always","card:always"])
+	# Always goes last, so Allow and Deny keep their places; tools that can never be granted simply lack it.
+	if consent.tool!="brief.ask" and not starnet.grants.refused(consent.tool): buttons.append(["Always","card:always"])
 	var buttons_width = 0.0
 	for item in buttons: buttons_width += bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+24
 	var titles = wrapped_lines(title,(width-buttons_width-48)*0.92,points)

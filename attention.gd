@@ -27,9 +27,10 @@ func poll(streams,now=Time.get_unix_time_from_system()):
 	var event = waiting>pending
 	pending = waiting
 	var live = {}
-	for s in streams: live[s.rec.runId] = s.rec
+	for s in streams:
+		if s.rec.has("runId"): live[s.rec.runId] = s.rec
 	for id in tracked:
-		if not live.has(id) and tracked[id].status in ["done","failed"] and not tracked[id].has("helper_id"): event = true
+		if not live.has(id) and tracked[id].get("status","") in ["done","failed"] and not tracked[id].has("helper_id"): event = true
 	tracked = live
 	set_title("(%d) %s" % [pending,base()] if pending>0 else base())
 	var menu = town.menu

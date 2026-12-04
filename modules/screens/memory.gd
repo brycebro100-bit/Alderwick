@@ -51,7 +51,7 @@ func copy():
 		index = clampi(index,0,rows.size()-1)
 		body = str(rows[index].body)
 		subtitle += "  ·  %d of %d shown" % [index+1,rows.size()]
-		if forget_armed==int(rows[index].storage_index): body += "\n\nPress X again to forget this memory."
+		if forget_armed>=0 and forget_armed==int(rows[index].get("storage_index",-1)): body += "\n\nPress X again to forget this memory."
 	return {"title":starnet.name_of(resident)+" · Memory","subtitle":subtitle,"heading":"Saved memory" if not rows.is_empty() else "","meta":starnet.name_of(resident) if not rows.is_empty() else "","body":with_note(body),
 		"hint":"↑ / ↓   Browse     A   Add fact     S   Search     C   Clear     E   Edit     X   Forget%s     R   Refresh     M / Esc   Close" % (" (press twice to confirm)" if forget_armed>=0 else "")}
 
@@ -79,6 +79,7 @@ func key(code):
 		var row = selected_record()
 		if row.is_empty(): note = "Select a memory to edit."
 		elif storage_error!="": note = storage_error
+		elif not row.has("storage_index"): note = "This memory is not stored on this PC, so it cannot be edited here."
 		else:
 			editing_storage_index = int(row.storage_index)
 			ask("Edit this memory (up to 500 characters). Leave non-empty, then press Enter to save.",str(row.body),"edit")
@@ -86,6 +87,7 @@ func key(code):
 		var row = selected_record()
 		if row.is_empty(): note = "Select a memory to forget."
 		elif storage_error!="": note = storage_error
+		elif not row.has("storage_index"): note = "This memory is not stored on this PC, so it cannot be forgotten here."
 		else:
 			var memory_index = int(row.storage_index)
 			if forget_armed!=memory_index:

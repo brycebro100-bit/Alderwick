@@ -204,11 +204,11 @@ func _ready():
 	always.text = "Always"
 	always.tooltip_text = "Allow now and every time this resident asks for this tool. Revoke under Town menu, System, Approvals."
 	always.pressed.connect(func(): answer("always"))
-	card_row.add_child(always)
 	deny.text = "Deny"
 	deny.theme_type_variation = "DangerButton"
 	deny.pressed.connect(func(): answer("deny"))
 	card_row.add_child(deny)
+	card_row.add_child(always)  # last, so Allow and Deny keep their places
 	inspect.text = "Review at desk"
 	inspect.pressed.connect(review)
 	card_row.add_child(inspect)

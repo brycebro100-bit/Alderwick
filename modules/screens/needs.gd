@@ -57,7 +57,7 @@ func approvals():
 		else:
 			var what = words.title if words.title!="Approval needed" else "wants to "+str(card.get("label",card.tool))
 			found.append(wait("ask-%d" % who,"Approval",name,what,asked_at[who][1],show_desk.bind(who),
-				[["Allow",answer.bind(who,card,"once")]]+([["Always",answer.bind(who,card,"always")]] if not starnet.grants.refused(card.tool) else [])+[["Deny",answer.bind(who,card,"deny")]]))
+				[["Allow",answer.bind(who,card,"once")],["Deny",answer.bind(who,card,"deny")]]+([["Always",answer.bind(who,card,"always")]] if not starnet.grants.refused(card.tool) else [])))
 	return found
 
 func drafts():
