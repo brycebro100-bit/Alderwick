@@ -144,8 +144,9 @@ func draw_rows(r,_rows,top,bottom):
 	top += 58
 	var gap = 12
 	var card_width = (width-gap)/2
-	var strip = Rect2(x,bottom-LATEST_HEIGHT,width,LATEST_HEIGHT)
-	var card_height = minf(137,floorf((strip.position.y-gap-top-12)/2))
+	# Room for the latest-result strip is reserved first; the strip then sits right under the cards.
+	var card_height = minf(137,floorf((bottom-LATEST_HEIGHT-gap-top-12)/2))
+	var strip = Rect2(x,top+2*card_height+2*gap,width,LATEST_HEIGHT)
 	var active = data.active.size()
 	var titles = ["Start work","Check progress","Answer requests","Open results"]
 	var details = ["Give the Orchestrator a goal.","%d active task%s" % [active,"" if active==1 else "s"],
