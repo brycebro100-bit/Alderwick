@@ -46,6 +46,7 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 - Windowed play starts maximized above the Windows taskbar. Display settings also offer fullscreen.
 - While the window is in the background, a task that needs approval, finishes or fails flashes the taskbar and plays a soft chime (at most every 20 seconds), and the window title shows how many approvals wait. Settings > Core has "Alert me when away" and "Quiet for 1 hour".
 - Town backups and bounded rewind points for resident work files.
+- **Hand off** in a resident's chat (shown when the context gauge is high) saves a short note under `files/handoffs/` and starts a fresh conversation that opens with it.
 - In **Report → Backups**, use **← / →** to select any saved snapshot and press **R** twice to request its restore at next launch. Alderwick saves a safety copy before applying a restore. Use **I** to import a backup ZIP from another device and **E** to open the local backups folder for copying snapshots between devices. Imports are checked against the restore allow-list and bounded by archive, entry, and expanded-size limits before they are saved.
 
 ## Menus and controls

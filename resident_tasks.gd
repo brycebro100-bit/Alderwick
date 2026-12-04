@@ -397,6 +397,48 @@ func context_gauge(resident_id):
 	var live = rec.get("ctx",{}) if rec.get("chat_turn",false) and run_active(resident_id) else {}
 	return ContextGauge.snapshot(ContextGauge.reading(conversation(resident_id).rows(),live),budget.context_limit(ai.provider,model_for(resident_id)))
 
+const HANDOFF_PROMPT = "Write a handoff note for a fresh conversation that will replace this one. Cover: the goal, current state, decisions made, files touched (paths under files/), open questions, and the next step. Under 250 words. Reply with only the note."
+
+## Hand off: one normal run (same budget and approval rules) asks for a note; finish_handoff saves it and starts fresh.
+func start_handoff(resident_id):
+	var problem = start_run(resident_id,conversation(resident_id).prompt_for(HANDOFF_PROMPT))
+	if problem=="":
+		runs[resident_id].handoff = true
+		runs[resident_id].display_prompt = "Writing a handoff note"
+	return problem
+
+## Saves the note as files/handoffs/handoff-<date>-<time>.md (never overwriting), clears the chat and queues the note for the next prompt.
+## "" when done, else why not; the chat is untouched on failure.
+func finish_handoff(resident_id,reply):
+	var note = str(reply).strip_edges()
+	if note=="": return "The handoff note came back empty."
+	var tools = NativeTools.new(w,resident_id)
+	var folder = tools.safe_path("handoffs")
+	if folder=="" or DirAccess.make_dir_recursive_absolute(folder)!=OK: return "Could not create the handoffs folder."
+	var stem = "handoff-"+Time.get_datetime_string_from_system().replace("-","").replace("T","-").replace(":","").left(13)
+	var filename = stem+".md"
+	var suffix = 2
+	while FileAccess.file_exists(tools.safe_path("handoffs/"+filename)) and suffix<1000:
+		filename = "%s-%d.md" % [stem,suffix]
+		suffix += 1
+	var target = tools.safe_path("handoffs/"+filename)
+	if target=="" or FileAccess.file_exists(target): return "Could not choose a safe handoff name."
+	var temporary = target+".tmp"
+	var output = FileAccess.open(temporary,FileAccess.WRITE)
+	if output==null: return "Could not save the handoff note."
+	output.store_string(note+"\n")
+	output.flush()
+	var error = output.get_error()
+	output.close()
+	if error!=OK or DirAccess.rename_absolute(temporary,target)!=OK:
+		DirAccess.remove_absolute(temporary)
+		return "Could not save the handoff note."
+	var thread = conversation(resident_id)
+	thread.clear()
+	thread.set_prefix("Continuing from your handoff note files/handoffs/%s:\n%s" % [filename,note])
+	w.log_event("%s handed off to a fresh conversation." % name_of(resident_id))
+	return ""
+
 func talk(message,resident_id=-1):
 	var thread = conversation(resident_id)
 	message = message.strip_edges()
@@ -407,6 +449,7 @@ func talk(message,resident_id=-1):
 	var problem = submit_resident_task(resident_id,message if message=="/recap" else thread.prompt_for(message),true,message)
 	var queued = problem.begins_with("Queued follow-up task")
 	if (problem=="" or queued) and message!="/recap":
+		thread.drop_prefix()
 		thread.add("you",message)
 		if not queued:
 			runs[resident_id].chat_turn = true
@@ -1231,6 +1274,11 @@ func on_stream_end(s,ok,why):
 		var spoken = s.runner.messages.filter(func(message): return message.role=="assistant")
 		var reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
 		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",chat_reply(rec,reply),s.runner.context)
+	if rec.get("handoff",false):
+		var said = s.runner.messages.filter(func(message): return message.role=="assistant")
+		var problem = "The handoff stopped: %s" % (rec.error if rec.error!="" else rec.status)
+		if rec.status=="done" and rec.get("stopReason","end")=="end": problem = finish_handoff(rec.resident,str(said[-1].content) if not said.is_empty() else str(rec.text))
+		if problem!="": rec.handoff_error = problem
 	if rec.has("schedule_id"):
 		var outcome = "completed" if rec.status=="done" and rec.get("stopReason","end")=="end" else ("stopped" if rec.status=="done" else rec.status)
 		var detail = str(rec.get("error",""))

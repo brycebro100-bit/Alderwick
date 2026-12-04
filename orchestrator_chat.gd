@@ -41,10 +41,26 @@ func add(who,text,ctx={}):
 
 func clear():
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path()))
+	drop_prefix()
+
+## A handoff note waiting to open the next prompt (Town chat, Hand off). Kept beside the thread until one message uses it.
+func prefix_path(): return path().get_basename()+".handoff.txt"
+
+func prefix():
+	return FileAccess.get_file_as_string(prefix_path()) if FileAccess.file_exists(prefix_path()) else ""
+
+func set_prefix(text):
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path().get_base_dir()))
+	var file = FileAccess.open(prefix_path(),FileAccess.WRITE)
+	if file: file.store_string(text)
+
+func drop_prefix():
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(prefix_path()))
 
 ## The words sent to the Orchestrator for a new message.
 func prompt_for(message):
 	var earlier = rows().slice(-TURNS)
-	if earlier.is_empty(): return message
+	var note = prefix()
+	if earlier.is_empty(): return note+"\n\n"+message if note!="" else message
 	var lines = earlier.map(func(row): return "%s: %s" % ["The player" if row.who=="you" else "You (%s)" % speaker,str(row.text).left(LIMIT).replace("\n"," ")])
-	return "Earlier in this conversation, for context only:\n%s\n\nThe player now says:\n%s" % ["\n".join(PackedStringArray(lines)),message]
+	return "%sEarlier in this conversation, for context only:\n%s\n\nThe player now says:\n%s" % [note+"\n\n" if note!="" else "","\n".join(PackedStringArray(lines)),message]
