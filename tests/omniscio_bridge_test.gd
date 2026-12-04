@@ -10,12 +10,14 @@ var events := []
 func check(label: String, value: bool) -> void:
 	print(("PASS " if value else "FAIL ") + label)
 	if not value: failures += 1
-func _initialize() -> void:
-	call_deferred("run")
+func _initialize() -> void: call_deferred("run")
 func _process(_delta: float) -> bool:
 	if server.is_connection_available(): peer = server.take_connection()
 	if peer != null:
 		peer.poll()
+		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			peer = null
+			return false
 		var available := peer.get_available_bytes()
 		if available > 0:
 			request += peer.get_utf8_string(available)
@@ -27,59 +29,61 @@ func _process(_delta: float) -> bool:
 func response(code: String, body: String) -> void:
 	request = ""
 	answer = "HTTP/1.1 " + code + "\r\nContent-Type: application/json\r\nContent-Length: " + str(body.to_utf8_buffer().size()) + "\r\nConnection: close\r\n\r\n" + body
-func wait_event() -> void:
-	for i in 700:
-		if not events.is_empty(): return
+func wait_finished() -> void:
+	for i in 400:
+		if events.size() >= 2: return
 		await create_timer(0.01).timeout
 func run() -> void:
 	bridge = Bridge.new()
 	root.add_child(bridge)
-	bridge.completed.connect(func(op, state, data): events.append([op, state, data]))
-	check("reject invalid configuration", not bridge.configure(0) and not bridge.configure(1234, "bad\nheader"))
-	check("unconfigured requests refused", not bridge.ping())
+	bridge.status_changed.connect(func(snapshot): events.append(snapshot))
+	check("invalid port rejected", not bridge.configure(true, 0))
+	check("disabled does not start", not bridge.refresh())
 	check("fixture listening", server.listen(0, "127.0.0.1") == OK)
 	var port := server.get_local_port()
-	check("configure", bridge.configure(port, "fixture-token"))
-	response("200 OK", '{"ok":true,"app":"Omniscio"}')
-	check("ping starts", bridge.ping())
-	check("concurrent request refused", not bridge.status())
-	await wait_event()
-	check("ping parsed", events.size() == 1 and events[0][0] == "ping" and events[0][1] == "ok" and events[0][2].get("app") == "Omniscio")
-	check("ping sends no credential", not request.to_lower().contains("authorization:"))
+	check("configure", bridge.configure(true, port))
+	response("200 OK", '{"ok":true,"app":"Omniscio","ready":true,"appVersion":"1.2","routeSchemaV":3,"projectNames":["private"]}')
+	check("refresh starts", bridge.refresh())
+	check("concurrent refresh rejected", not bridge.refresh())
+	await wait_finished()
+	check("normalized ready result", events.size() == 2 and events[1] == {"state":"ready","app_version":"1.2","route_schema":"3"})
+	check("only status without credentials", request.begins_with("GET /status ") and not request.to_lower().contains("authorization:"))
+	events.clear()
+	response("200 OK", '{"ok":true,"app":"Omniscio","ready":false}')
+	bridge.refresh()
+	await wait_finished()
+	check("unready never ready", events.size() == 2 and events[1].state == "unavailable")
 	events.clear()
 	response("401 Unauthorized", '{}')
-	check("capability query starts", bridge.search_capabilities("town tasks"))
-	await wait_event()
-	check("401 reported", events.size() == 1 and events[0][1] == "unauthorized")
-	check("query encoded and token supplied", request.contains("q=town%20tasks") and request.contains("Bearer fixture-token"))
+	bridge.refresh()
+	await wait_finished()
+	check("unauthorized", events.size() == 2 and events[1].state == "unauthorized")
 	events.clear()
-	response("200 OK", 'not json')
-	check("status starts", bridge.status())
-	await wait_event()
-	check("invalid JSON rejected", events.size() == 1 and events[0][1] == "invalid_response")
-	check("status sends no credential", not request.to_lower().contains("authorization:"))
+	response("200 OK", '{"ok":true}')
+	bridge.refresh()
+	await wait_finished()
+	check("invalid health rejected", events.size() == 2 and events[1].state == "invalid")
 	events.clear()
-	response("302 Found", "{}")
-	check("redirect request starts", bridge.ping())
-	await wait_event()
-	check("redirect rejected", events.size() == 1 and events[0][1] != "ok")
+	response("302 Found", '{}')
+	bridge.refresh()
+	await wait_finished()
+	check("redirect rejected", events.size() == 2 and events[1].state != "ready")
 	events.clear()
-	response("200 OK", "x".repeat(262145))
-	check("large request starts", bridge.ping())
-	await wait_event()
-	check("oversized response rejected", events.size() == 1 and events[0][1] == "too_large")
+	response("200 OK", "x".repeat(65537))
+	bridge.refresh()
+	await wait_finished()
+	check("oversized rejected", events.size() == 2 and events[1].state == "invalid")
 	events.clear()
-	check("start cancellable request", bridge.ping())
-	bridge.disconnect_bridge()
-	check("cancellation and cleared config", events.size() == 1 and events[0][1] == "cancelled" and not bridge.ping())
+	bridge.refresh()
+	bridge.stop()
+	await create_timer(0.2).timeout
+	check("stop cancels and ignores stale completion", events.size() == 2 and events[1].state == "disconnected" and not bridge.refresh())
 	server.stop()
 	events.clear()
-	bridge.configure(port)
-	check("offline request starts", bridge.ping())
-	await wait_event()
-	check("offline or timeout reported", events.size() == 1 and events[0][1] in ["offline", "timeout"])
+	bridge.configure(true, port)
+	bridge.refresh()
+	await wait_finished()
+	check("offline bounded", events.size() == 2 and events[1].state in ["unavailable", "timeout"])
 	bridge.queue_free()
 	quit(1 if failures else 0)
-
-
 

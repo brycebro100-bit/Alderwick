@@ -1,87 +1,77 @@
 extends Node
-## Optional, local-only, read-only Omniscio companion. One request at a time.
-signal completed(operation: String, state: String, data: Dictionary)
-
-const LIMIT = 262144
-var _port := 0
-var _token := ""
+## Optional unauthenticated loopback health check, with a deliberately narrow result.
+signal status_changed(snapshot: Dictionary)
+const LIMIT = 65536
+var _enabled := false
+var _port := 19519
 var _http: HTTPRequest
-var _operation := ""
+var _busy := false
 
 func _ready() -> void:
 	_http = HTTPRequest.new()
-	_http.timeout = 5.0
+	_http.timeout = 2.0
 	_http.body_size_limit = LIMIT
 	_http.max_redirects = 0
 	add_child(_http)
 	_http.request_completed.connect(_finished)
 
-func configure(port: int, token: String = "") -> bool:
-	if _operation != "" or port < 1 or port > 65535 or token.length() > 4096 or RegEx.create_from_string("[^\\x21-\\x7e]").search(token) != null:
-		return false
+func configure(enabled: bool, port: int = 19519) -> bool:
+	if port < 1 or port > 65535 or _busy: return false
+	_enabled = enabled
 	_port = port
-	_token = token
+	if not enabled: _emit("disconnected")
 	return true
 
-func ping() -> bool:
-	return _start("ping", "/ping", false)
-
-func status() -> bool:
-	return _start("status", "/status", false)
-
-func search_capabilities(query: String) -> bool:
-	if query.strip_edges().is_empty() or query.length() > 100:
-		return false
-	return _start("capabilities", "/capabilities/search?q=" + query.uri_encode(), true)
-
-func _start(operation: String, path: String, auth: bool) -> bool:
-	if _port == 0 or _http == null or _operation != "":
-		return false
-	var headers := PackedStringArray()
-	if auth and _token != "":
-		headers.append("Authorization: Bearer " + _token)
-	_operation = operation
-	var error := _http.request("http://127.0.0.1:%d%s" % [_port, path], headers, HTTPClient.METHOD_GET)
+func refresh() -> bool:
+	if not _enabled or _http == null or _busy: return false
+	_busy = true
+	var error := _http.request("http://127.0.0.1:%d/status" % _port, PackedStringArray(), HTTPClient.METHOD_GET)
 	if error != OK:
-		_operation = ""
+		_busy = false
+		_emit("unavailable")
 		return false
+	_emit("connecting")
 	return true
 
-func disconnect_bridge() -> void:
-	var previous := _operation
-	_operation = ""
-	if _http != null and previous != "":
-		_http.cancel_request()
-	_port = 0
-	_token = ""
-	if previous != "":
-		completed.emit(previous, "cancelled", {})
+func stop() -> void:
+	_enabled = false
+	if _busy and _http != null: _http.cancel_request()
+	_busy = false
+	_emit("disconnected")
+
+func _emit(state: String, version: String = "", schema: String = "") -> void:
+	status_changed.emit({"state": state, "app_version": version, "route_schema": schema})
 
 func _finished(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-	var operation := _operation
-	_operation = ""
-	if operation == "": return
-	var state := "ok"
-	var data := {}
+	if not _busy: return
+	_busy = false
 	if result == HTTPRequest.RESULT_TIMEOUT:
-		state = "timeout"
+		_emit("timeout")
 	elif result == HTTPRequest.RESULT_BODY_SIZE_LIMIT_EXCEEDED:
-		state = "too_large"
+		_emit("invalid")
 	elif result != HTTPRequest.RESULT_SUCCESS:
-		state = "offline"
+		_emit("unavailable")
 	elif code == 401:
-		state = "unauthorized"
+		_emit("unauthorized")
 	elif code == 403:
-		state = "forbidden"
+		_emit("forbidden")
 	elif code == 404:
-		state = "unavailable"
+		_emit("unsupported")
 	elif code < 200 or code >= 300:
-		state = "http_error"
+		_emit("unavailable")
 	else:
 		var parser := JSON.new()
-		if parser.parse(body.get_string_from_utf8()) == OK and parser.data is Dictionary:
-			data = parser.data
-		else:
-			state = "invalid_response"
-	completed.emit(operation, state, data)
+		if parser.parse(body.get_string_from_utf8()) != OK or not parser.data is Dictionary:
+			_emit("invalid")
+			return
+		var data: Dictionary = parser.data
+		if data.get("ok") != true or data.get("app") != "Omniscio" or not data.get("ready") is bool:
+			_emit("invalid")
+			return
+		var version = data.get("appVersion", "")
+		var schema = data.get("routeSchemaV", "")
+		if not version is String: version = ""
+		if schema is float and schema == floor(schema): schema = int(schema)
+		if not (schema is String or schema is int or schema is float): schema = ""
+		_emit("ready" if data.ready else "unavailable", version.left(100), str(schema).left(100))
 
