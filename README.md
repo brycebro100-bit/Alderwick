@@ -14,6 +14,7 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 
 ## Features
 
+- **Always** on an approval card (chat, desk or Needs you) allows that resident to use that one tool without asking again; each use is noted in the field log. Review and revoke these under **Town menu → System → Approvals** (**X** twice revokes one, **C** twice revokes all). Shell, desktop, delete, send, spend, web and browser actions can never be always-allowed. Grants are saved in `user://core-native/grants.json`; an invalid file is left untouched and Always is turned off.
 - Residents follow real task state: working at Hall desks, signaling when they need you, and roaming when free.
 - Ordinary townsfolk run the lab trades, factory stations, and leisure games.
 - Shared walking eases speed, turns smoothly, rounds corners, and makes room for other walkers.

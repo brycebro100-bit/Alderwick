@@ -57,7 +57,7 @@ func approvals():
 		else:
 			var what = words.title if words.title!="Approval needed" else "wants to "+str(card.get("label",card.tool))
 			found.append(wait("ask-%d" % who,"Approval",name,what,asked_at[who][1],show_desk.bind(who),
-				[["Allow",answer.bind(who,card,"once")],["Deny",answer.bind(who,card,"deny")]]))
+				[["Allow",answer.bind(who,card,"once")]]+([["Always",answer.bind(who,card,"always")]] if not starnet.grants.refused(card.tool) else [])+[["Deny",answer.bind(who,card,"deny")]]))
 	return found
 
 func drafts():
@@ -149,8 +149,9 @@ func show_chat(who):
 ## Allows or denies the card that was listed, never one that replaced it.
 func answer(who,card,decision):
 	if not is_same(starnet.runs.get(who,{}).get("consent"),card): return "That request was already answered."
-	starnet.answer_consent(who,decision)
-	return "Allowed once." if decision=="once" else "Denied."
+	var problem = starnet.answer_consent(who,decision)
+	if problem is String and problem!="": return problem
+	return {"once":"Allowed once.","always":"Always allowed."}.get(decision,"Denied.")
 
 func show_draft(id):
 	var screen = town.screens.inbox

@@ -8,7 +8,7 @@ const GROUPS = {
 	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
 	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Resident files","files"],["Crew helpers","helpers"],["Workflow builder","workflow"],["Layout gallery","layouts"]],
 	"Connect": [["Companion","companion"],["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
-	"System": [["Settings","settings"],["AI connection","ai"],["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
+	"System": [["Settings","settings"],["AI connection","ai"],["Setup guide","setup"],["Features","features"],["Approvals","grants"],["Save game","save"],["Pause menu","pause"]]
 }
 ## The key that does the same thing, shown on the row.
 const HINTS = {"map":"M","chat":"C","home":"H","post":"R","help":"F1","console":"O","pause":"Esc"}
@@ -120,7 +120,7 @@ func open_action(t,id):
 		"files": t.screens.files.open()
 		"work_home": t.screens.home.open()
 		"dashboard": t.screens.widgets.open()
-		"companion","skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()
+		"companion","skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features","grants": t.screens[id].open()
 		"connections": t.screens.connectors.open()
 		"setup": t.open_setup()
 		"save":

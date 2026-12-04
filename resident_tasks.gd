@@ -69,6 +69,7 @@ const MAX_QUEUED_RESIDENTS = 40
 const MAX_TASK_QUEUE_BYTES = 12000000
 var task_queues = {} # stable resident agent ID -> {resident, tasks, error}
 var task_queues_readable = true
+var grants = preload("res://native_grants.gd").new()
 var task_queue_storage_error = ""
 var helpers = preload("res://modules/resident_tasks/model_helpers.gd").new()
 var recap_helpers = preload("res://modules/resident_tasks/recap_helpers.gd").new()
@@ -107,6 +108,7 @@ var failed_probes = 0
 func setup(world):
 	w = world
 	load_task_queues()
+	grants.load_saved()
 	wall_schedules.load_saved()
 	wall_schedules.runtime = ProjectSettings.globalize_path(core_dir()).path_join("node.exe")
 	connectors.load_saved()
@@ -835,20 +837,32 @@ func stream_for(resident_id):
 
 func answer_consent(resident_id,decision):
 	# Input sent by a desktop action must never be able to approve a card.
-	if decision=="once" and NativeTools.Desktop.input_busy():
+	if decision!="deny" and NativeTools.Desktop.input_busy():
 		var asking = stream_for(resident_id)
 		if asking: run_line(asking.rec,"Approval ignored: a desktop action is in progress.",Color("ffc65e"))
 		return
 	var stream = stream_for(resident_id)
 	if stream==null or stream.rec.consent==null: return
 	var card = stream.rec.consent
+	if decision=="always" and not card.has("delegated_request"):
+		var problem = grants.add(agent_id_of(resident_id),name_of(resident_id),card.tool)
+		if problem!="":
+			run_line(stream.rec,problem,Color("ffc65e"))
+			return problem
 	stream.rec.consent = null
 	if card.has("delegated_request"):
 		if is_same(runs.get(card.child),card.delegated_request):
-			answer_consent(card.child,decision)
+			return answer_consent(card.child,decision)
 		return
-	stream.runner.answer(decision)
-	run_line(stream.rec,("Allowed once: " if decision=="once" else "Denied: ")+card.label,Color("ffc65e"))
+	stream.runner.answer("once" if decision=="always" else decision)
+	run_line(stream.rec,{"once":"Allowed once: ","always":"Always allowed: "}.get(decision,"Denied: ")+card.label,Color("ffc65e"))
+	return ""
+
+## True when a standing approval covers this call; the field log notes each use.
+func granted_call(resident_id,tool):
+	if not grants.has(agent_id_of(resident_id),tool): return false
+	w.log_event("%s used %s (always allowed)." % [name_of(resident_id),tool])
+	return true
 
 func answer_question(resident_id,text,expected=null):
 	if NativeTools.Desktop.input_busy(): return false
@@ -1129,6 +1143,9 @@ func launch_run(resident_id,prompt,allow_tools,system_override,helper_id):
 	runner.on_consent = func(tool,label):
 		var pending_runner = runner_ref.get_ref()
 		var args = pending_runner.waiting.args
+		if not NativeTools.Desktop.input_busy() and granted_call(resident_id,tool):
+			pending_runner.answer("once")
+			return
 		rec.consent = {"promptId":pending_runner.waiting.id,"tool":"brief.ask" if tool=="ask_player" else tool,"label":label}
 		if tool=="read_journal": rec.consent.journal_count = pending_runner.tools.journal_count(args)
 		if tool=="post_to_journal": rec.consent.journal = str(args.get("message","")).strip_edges().left(140)

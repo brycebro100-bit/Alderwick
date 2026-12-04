@@ -37,6 +37,7 @@ var queue_task_button = Button.new()
 var inspect = Button.new()
 var stop = Button.new()
 var allow = Button.new()
+var always = Button.new()
 var deny = Button.new()
 var card = PanelContainer.new()
 var card_text = Label.new()
@@ -199,6 +200,10 @@ func _ready():
 	allow.theme_type_variation = "PrimaryButton"
 	allow.pressed.connect(func(): answer("once"))
 	card_row.add_child(allow)
+	always.text = "Always"
+	always.tooltip_text = "Allow now and every time this resident asks for this tool. Revoke under Town menu, System, Approvals."
+	always.pressed.connect(func(): answer("always"))
+	card_row.add_child(always)
 	deny.text = "Deny"
 	deny.theme_type_variation = "DangerButton"
 	deny.pressed.connect(func(): answer("deny"))
@@ -676,6 +681,7 @@ func refresh():
 	if pending!=null:
 		card_text.text = ("%s asks you:\n%s" % [sn.name_of(recipient),pending.get("label","")]) if question else ("%s wants to %s" % [sn.name_of(recipient),pending.get("label",pending.get("tool","act"))])
 		allow.visible = not question
+		always.visible = not question and not sn.grants.refused(pending.get("tool",""))
 		deny.visible = true
 	composer.placeholder_text = "Type your answer" if question else ("Add an instruction while %s works" % sn.name_of(recipient) if busy else "Message "+sn.name_of(recipient))
 	send.text = "Steer" if busy else "Send"
