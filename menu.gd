@@ -18,10 +18,12 @@ const ROWS = [
 	["master","Master volume","range",[0,100,10,"%"]],
 	["music","Music volume","range",[0,100,10,"%"]],
 	["sfx","Effects volume","range",[0,100,10,"%"]],
-	["starnet","Alderwick Core","list",["Off","On"]]]
-const SETTING_GROUPS = [["Display",0,5],["Movement",5,8],["Audio",8,11],["Core",11,12]]
+	["starnet","Alderwick Core","list",["Off","On"]],
+	["alerts","Alert me when away","list",["Off","On"]],
+	["quiet","Quiet for 1 hour","list",["Off","1 hour"]]]
+const SETTING_GROUPS = [["Display",0,5],["Movement",5,8],["Audio",8,11],["Core",11,14]]
 const AI_TAB = "AI connection"
-const ROW_NOTES = {"starnet":"Runs the Node relay that connects residents to their tools. Off leaves only the native connection."}
+const ROW_NOTES = {"alerts":"Flashes the taskbar and chimes when a task needs you, finishes or fails while this window is in the background.","starnet":"Runs the Node relay that connects residents to their tools. Off leaves only the native connection."}
 const INK = Color("f2fbff")
 const BODY = Color("d5e9f0")
 const MUTED = Color("8fb0bd")
@@ -58,7 +60,7 @@ var model_note = ""
 var ai_edit = {}        # key / model / base_url LineEdits on the AI setup page
 var ai_provider = 0
 var ai_engine = "core"
-var s = {"window":0,"quality":0,"render":100,"fps":0,"vsync":0,"sens":10,"fov":72,"bob":1,"master":80,"music":55,"sfx":80,"starnet":1,"walking_menu":0,"walking_progress":1,"walking_crew":1,"launcher":1}
+var s = {"window":0,"quality":0,"render":100,"fps":0,"vsync":0,"sens":10,"fov":72,"bob":1,"master":80,"music":55,"sfx":80,"starnet":1,"alerts":1,"quiet":0,"quiet_until":0,"walking_menu":0,"walking_progress":1,"walking_crew":1,"launcher":1}
 
 func _ready():
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -353,6 +355,10 @@ func activate(id):
 	queue_redraw()
 
 func change(key,step):
+	if key=="quiet":   # mutes alerts (not the title count) until a saved time
+		s.quiet_until = int(Time.get_unix_time_from_system())+3600 if step>0 else 0
+		save_settings()
+		return
 	for row in ROWS:
 		if row[0]!=key: continue
 		if row[2]=="list": s[key] = posmod(s[key]+step,row[3].size())
@@ -598,7 +604,7 @@ func draw_settings(vs):
 		var right = line.end.x-16
 		var cy = line.position.y+(line.size.y-30)/2 if note=="" else line.position.y+15
 		if row[2]=="list":
-			segments(right,cy,row[3],s[key],"pick:%s:" % key)
+			segments(right,cy,row[3],int(Time.get_unix_time_from_system()<s.quiet_until) if key=="quiet" else s[key],"pick:%s:" % key)
 		else:
 			var span = 310.0
 			stepper(right-span,cy,span,setting_value(row),"set:%s:-1" % key,"set:%s:1" % key,float(s[key]-row[3][0])/(row[3][1]-row[3][0]),key)
