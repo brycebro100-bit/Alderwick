@@ -399,7 +399,7 @@ func context_gauge(resident_id):
 	var live = rec.get("ctx",{}) if rec.get("chat_turn",false) and run_active(resident_id) else {}
 	return ContextGauge.snapshot(ContextGauge.reading(conversation(resident_id).rows(),live),budget.context_limit(ai.provider,model_for(resident_id)))
 
-const HANDOFF_PROMPT = "Write a handoff note for a fresh conversation that will replace this one. Cover: the goal, current state, decisions made, files touched (paths under files/), open questions, and the next step. Under 250 words. Reply with only the note."
+const HANDOFF_PROMPT = "Write a handoff note for a fresh conversation that will replace this one. Cover: the goal, current state, decisions made, files touched (only paths under files/ that you actually wrote or read in this conversation; write none if there are none, never guess), open questions, and the next step. Under 250 words. Reply with only the note."
 
 ## Hand off: one normal run (same budget and approval rules) asks for a note; finish_handoff saves it and starts fresh.
 func start_handoff(resident_id):
