@@ -318,12 +318,8 @@ static func draw(t):
 	t.panel(Rect2(23,foot,313,54),dark,7)
 	t.dot(Vector2(43,foot+18),3.2,"6dffb0")
 	t.label(54,foot+22,"HABITAT  /  LIVE",11,gold,t.mono)
-	var leisure = 0
-	var working = 0
-	for a in t.w.agents:
-		if a.leisure=="playing": leisure+=1
-		elif not a.walk: working+=1
-	t.label(38,foot+42,"%d work   /   %d walk   /   %d play" % [working,t.w.agents.size()-working-leisure,leisure],15,ivory)
+	var crew = t.w.life.counts()
+	t.label(38,foot+42,"%d work   /   %d need you   /   %d free" % [crew.work,crew.needs,crew.free],15,ivory)
 	t.label(259,foot+35,t.time_text(t.w.seconds),14,gold,t.mono)
 	field_progress(t)
 	field_crew(t,left_y,foot-10)

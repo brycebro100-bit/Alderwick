@@ -249,8 +249,7 @@ func inspect():
 	elif nearest_agent>=0:
 		var a = w.agents[nearest_agent]
 		interaction = w.NAMES[a.id]+"  ·  "+w.ROLES[a.id%6]
-		detail = w.recreation.describe(a)+"."
-		if not a.walk and a.leisure=="": visited[a.place] = true
+		detail = w.life.describe(a)+"."
 	elif nearest_neighbor>=0:
 		interaction = w.boroughs.locals[nearest_neighbor].name+"  ·  "+district()
 		detail = ["The bridges lead across the canal to the waterfront residences.","The old common is through the western gate.","I like this walk when the train is passing overhead."][nearest_neighbor%3]

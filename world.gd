@@ -33,6 +33,7 @@ var hall = preload("res://hall.gd").new()
 var factory = preload("res://factory.gd").new()
 var core = preload("res://core.gd").new()
 var walker = preload("res://walker.gd").new()
+var life = preload("res://agent_life.gd").new()
 var starnet
 var quality = 0
 var fortress
@@ -213,55 +214,8 @@ func entrance(i):
 func lane(i):
 	return 0.0 if i<3 else 8.25
 
-func route(a,i):
-	var start = a.place
-	var p = entrance(start)
-	var end = entrance(i)
-	var aisle = -1.16 if a.id<6 else 1.16
-	var points = [p+Vector3(aisle,0,0),Vector3(p.x+aisle,0.1,lane(start))]
-	if lane(start)!=lane(i):
-		var crossing = -5.25 if (p.x+end.x)<0 else 5.25
-		points.append(Vector3(crossing,0.1,lane(start)))
-		points.append(Vector3(crossing,0.1,lane(i)))
-	points.append(Vector3(end.x+aisle,0.1,lane(i)))
-	points.append(end+Vector3(aisle,0,0))
-	points.append(end + Vector3(stand_offset(a.id),0,0))
-	a.path = points
-	a.dest = i
-	a.walk = true
-	a.heading = ""
-
 func stand_offset(id):
 	return ((floori(id/6.0)%2)-0.5)*0.76
-
-func crossing_x(a,x):
-	if abs(x)>1: return -5.25 if x<0 else 5.25
-	return -5.25 if a.id%2==0 else 5.25
-
-# Lab entrance -> crossing road -> north street -> Hall doors -> centre aisle -> row aisle -> seat.
-func route_desk(a):
-	var p = entrance(a.place)
-	var aisle = -1.16 if a.id<6 else 1.16
-	var cx = crossing_x(a,p.x)
-	var off = (a.id%3-1)*0.45
-	var d = hall.info.desks[a.id]
-	var st = hall.seat(d)
-	var row_z = hall.row_aisle(d)
-	a.path = [p+Vector3(aisle,0,0),Vector3(p.x+aisle,0.1,lane(a.place)),Vector3(cx,0.1,lane(a.place)),Vector3(cx,0.1,-8),Vector3(off,0.1,-8),Vector3(off,0.1,-12.6),Vector3(off,0.1,row_z),Vector3(st.x,0.1,row_z),st]
-	a.walk = true
-	a.heading = "desk"
-
-func route_from_desk(a,i):
-	var d = hall.info.desks[a.id]
-	var off = (a.id%3-1)*0.45
-	var end = entrance(i)
-	var aisle = -1.16 if a.id<6 else 1.16
-	var cx = crossing_x(a,end.x)
-	a.path = [Vector3(d.x,0.1,hall.row_aisle(d)),Vector3(off,0.1,hall.row_aisle(d)),Vector3(off,0.1,-12.6),Vector3(off,0.1,-8),Vector3(cx,0.1,-8),Vector3(cx,0.1,lane(i)),Vector3(end.x+aisle,0.1,lane(i)),end+Vector3(aisle,0,0),end+Vector3(stand_offset(a.id),0,0)]
-	a.dest = i
-	a.walk = true
-	a.at_desk = false
-	a.heading = "lab"
 
 const SAVE_PATH = "user://alderwick.cfg"
 func saved_count():
@@ -310,14 +264,15 @@ func add_resident():
 	if fortress: fortress.equip(a)
 	recreation.prepare(a)
 	hall.rebuild()
-	a.node.position = entrance(a.place)+Vector3(stand_offset(i),0,0)
-	route_desk(a)
+	a.node.position = Vector3((i%5-2)*0.8,0.1,-9.6)   # a new resident steps out onto the plaza
+	life.roam(a,life.life(a))
 	if factory.w: factory.assign()  # staff any empty workstation first
 	save_count()
 	events.push_front([seconds,NAMES[i]+" joined Alderwick and was given desk %d in the Hall." % (i+1)])
 	return true
 
 func spawn_agent(i):
+	life.w = self
 	name_for(i)
 	var n = Node3D.new()
 	add_child(n)
@@ -325,73 +280,15 @@ func spawn_agent(i):
 	n.add_child(body)
 	var shades = ["f2c6a6","afd2df","e6d4a2","b8cfb0","dbc3da","a8dccd"]
 	var person = preload("res://robot.gd").new().dress(body,1.58+0.035*(i%4),shades[i%6],i*0.11)
-	var a = {"id":i,"node":n,"body":body,"person":person,"place":i%6,"dest":i%6,"path":[],"walk":false,"wait":6.0+i%12,"wait_total":6.0+i%12,"phase":i*1.32,"trips":0,"at_desk":false,"heading":"","done":0,"works":null,"works_ready":false}
-	n.position = entrance(i%6)+Vector3(stand_offset(i),0,0)
+	var a = {"id":i,"node":n,"body":body,"person":person,"place":i%6,"dest":i%6,"path":[],"walk":false,"phase":i*1.32,"at_desk":false,"heading":"","done":0,"works":null,"works_ready":false}
 	agents.append(a)
 	walker.register(a)
-	# Odd residents (outside the three seeded leisure pairs) open the day at their Hall desk;
-	# hall.rebuild() moves anyone with at_desk onto their seat.
-	if i%2==1 and not i in [1,7]:  # 0-2 and 6-8 open the day in leisure pairs
-		a.at_desk = true
-		a.wait = 8.0+i%7
-		a.wait_total = a.wait
-	elif i%2==0:
-		route(a,(i+2)%6)
-		n.position = Vector3(sites[i%6].x-2,0.10,lane(i%6))
-		a.path.pop_front()
-		a.path.pop_front()
+	life.start(a)   # free residents open the day somewhere in town; a running task sends them to their desk
 
 func tick(dt):
 	seconds += dt
 	turbine.rotation.z += dt*0.47
-	for a in agents:
-		a.phase += dt*(8.5 if a.walk else 2.2)
-		if a.works!=null:
-			if a.has("tool"): a.tool.visible = false
-			factory.pose_worker(a,dt)
-			continue
-		if a.walk:
-			if walker.step(a,dt,1.23+(a.id%3)*0.12):
-				if a.get("leisure","")!="":
-					recreation.arrive(a)
-					continue
-				if a.heading=="desk":
-					a.at_desk = true
-					a.heading = ""
-					a.wait = 26.0+(a.id*5+a.trips)%11  # long desk shifts keep the Hall busy
-					a.wait_total = a.wait
-					a.node.rotation.y = PI
-					log_event(NAMES[a.id]+" signed in at desk %d in the Hall." % (a.id+1))
-					continue
-				a.heading = ""
-				a.place = a.dest
-				a.wait = 10.0+(a.id*3+a.trips)%13
-				a.wait_total = a.wait
-				a.node.rotation.y = 0
-				log_event(NAMES[a.id]+" arrived at "+PLACES[a.place]+".")
-		elif a.get("leisure","")=="" and not a.get("break_ready",false):
-			a.wait -= dt
-			if a.wait<=0:
-				var next = a.id%6 if a.place!=a.id%6 else (a.place+1+(a.trips+a.id)%5)%6
-				if a.at_desk:
-					var uploads = ["pushed the dispatch roster to the network","uploaded prototype specs","published the town bulletin","synced field notes to the archive","shared a concept board","closed out the order ledger"]
-					log_event(NAMES[a.id]+" "+uploads[a.place]+" from the Hall.")
-					a.done = a.get("done",0)+1
-					route_from_desk(a,next)
-				else:
-					var outcomes = ["filed the dispatch roster","finished a prototype","issued a town bulletin","catalogued a field report","finished a concept sketch","reconciled the order book"]
-					log_event(NAMES[a.id]+" "+outcomes[a.place]+".")
-					a.done = a.get("done",0)+1
-					a.trips += 1
-					if a.trips%2==0 and a.has("break_ready"):
-						a.break_ready = true
-					elif hall.root: route_desk(a)
-					else: route(a,next)
-		if a.has("tool"):
-			a.tool.visible = not a.walk and a.get("leisure","")=="" and not a.at_desk
-			if not a.walk:
-				for j in 6: a.tool.get_child(j).visible = j==a.place
-		a.person.pose(a.walk,0.54+0.28*sin(a.phase),dt*1.12)
+	for a in agents: life.update(a,dt)
 
 	if recreation.w!=null: recreation.update(dt)
 	if hall.root: hall.update(dt)
