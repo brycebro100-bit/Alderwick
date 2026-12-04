@@ -68,7 +68,9 @@ func copy():
 		more.append("S   Set steps")
 		if not planner.state.steps.is_empty(): more.append_array(["F   Current step done","B   Take one back"])
 	elif planner.state.northStar!="": more.append_array(["G   Yes, that is it","R   No"])
-	return {"title":"Quest log","subtitle":subtitle,"heading":heading,"meta":meta,"body":(heading+"\n\n" if heading!="" else "")+with_note(body+"\n\n"+about),"hint":hint,"more":"     ".join(PackedStringArray(more))}
+	var display_body = with_note(body+"\n\n"+about)
+	var legacy_body = about+("\n"+"     ".join(PackedStringArray(more)) if not more.is_empty() else "")+"\n\n"+(heading+"\n"+meta+"\n" if heading!="" else "")+body
+	return {"title":"Quest log","subtitle":subtitle,"heading":heading,"meta":meta,"body":with_note(legacy_body),"display_body":display_body,"hint":hint,"more":"     ".join(PackedStringArray(more))}
 
 func key(code):
 	var planner = starnet.quest_refresh

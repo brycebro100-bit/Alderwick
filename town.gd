@@ -1376,7 +1376,7 @@ func draw_reader():
 	var aside = screen.aside(r,top)
 	if aside>0: reader_body.size.x = wd-60-aside-24
 	if copy.has("rows"): screen.draw_rows(r,copy.rows,top,content_bottom-fs(12)-8)
-	var rendered = [copy.get("heading",""),copy.get("meta",""),copy.body]
+	var rendered = [copy.get("heading",""),copy.get("meta",""),copy.get("display_body",copy.body)]
 	if reader_rendered!=rendered:
 		reader_rendered = rendered
 		reader_body.clear()
@@ -1391,10 +1391,11 @@ func draw_reader():
 			reader_body.add_text(str(rendered[1])+"\n")
 			reader_body.pop()
 		if rendered[0]!="" or rendered[1]!="": reader_body.add_text("\n")
-		var body_text = str(copy.body)
+		var body_text = str(rendered[2])
 		if rendered[0]!="" and body_text.begins_with(str(rendered[0])+"\n\n"):
 			body_text = body_text.substr(str(rendered[0]).length()+2)
-		reader_body.add_text(body_text)
+		if rendered[0]=="" and rendered[1]=="": reader_body.text = body_text
+		else: reader_body.add_text(body_text)
 		reader_body.scroll_to_line(0)
 
 func time_text(t):

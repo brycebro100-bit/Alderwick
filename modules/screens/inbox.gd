@@ -59,9 +59,19 @@ func copy():
 			if assigned>=-1:
 				body += "\n\nSummarizing shares this text with the configured model for %s." % starnet.name_of(assigned)
 				hint = "↑ / ↓   Browse     Enter   Summarize     R   Check channels     Esc   Close"
+	var display_body = body
+	if not rows.is_empty():
+		if rows[index].has("status"):
+			var row = rows[index]
+			var entry = starnet.connectors.items[row.connector]
+			var state = {"waiting":"Waiting to be written","writing":"Being written","ready":"Ready for review","sending":"Sending","failed":"Not sent"}[row.status]
+			body = "%s · by %s\n%s%s\nTo %s %s\n\n%s" % [row.title,row.resident,state,": "+row.note if row.note!="" else "", "everyone in the Signal group" if starnet.Channels.is_group(entry) else starnet.Channels.platform(entry.kind),entry.channel_id,row.text]
+		else: body = meta+"\n\n"+body
 	var shown = note if note!="" else starnet.replies.note
-	if shown!="": body = shown+"\n\n"+body
-	return {"title":"Channel inbox","subtitle":subtitle,"heading":heading,"meta":meta,"body":body,"hint":hint}
+	if shown!="":
+		body = shown+"\n\n"+body
+		display_body = shown+"\n\n"+display_body
+	return {"title":"Channel inbox","subtitle":subtitle,"heading":heading,"meta":meta,"body":body,"display_body":display_body,"hint":hint}
 
 func key(code):
 	match code:

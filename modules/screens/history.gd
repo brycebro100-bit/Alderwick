@@ -119,7 +119,10 @@ func copy():
 		var reply = str(row.get("preview","")).strip_edges()
 		if reply!="": body += "\n\n"+reply
 		if notice!="": body = notice+"\n\n"+body
-	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"heading":heading,"meta":meta,"body":(heading+"\n\n" if heading!="" else "")+with_note(body.strip_edges()),
+	var display_body = with_note(body.strip_edges())
+	var legacy_body = (meta+"\n\n"+heading+"\n\n"+body.strip_edges()) if heading!="" else body
+	if notice!="" and heading!="": legacy_body = notice+"\n\n"+meta+"\n\n"+heading+"\n\n"+body.trim_prefix(notice+"\n\n").strip_edges()
+	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"heading":heading,"meta":meta,"body":with_note(legacy_body),"display_body":display_body,
 		"hint":"↑ / ↓   Browse runs     1-5   Rate     R   Rewind     J / Esc   Close"}
 
 func outputs_copy(row):

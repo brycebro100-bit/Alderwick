@@ -46,7 +46,9 @@ func copy():
 		heading = str(row.name)
 		meta = "%s · %s · %s" % ["Enabled" if row.enabled else "Disabled",row.id,row.host]
 		body = "%s\n\nAllowed residents: %s" % [kind(row),", ".join(PackedStringArray(row.residents))]
-	return {"title":"External connectors","subtitle":"Data and messaging","heading":heading,"meta":meta,"body":with_note(body),
+	var display_body = with_note(body)
+	var legacy_body = with_note((heading+" · "+meta+"\n" if heading!="" else "")+body)
+	return {"title":"External connectors","subtitle":"Data and messaging","heading":heading,"meta":meta,"body":legacy_body,"display_body":display_body,
 		"hint":"I   Import     C   Catalog     ↑ / ↓   Browse     P   Enable / disable     X   Remove     Esc   Close"}
 
 func key(code):
