@@ -114,7 +114,8 @@ func build_report():
 	var dissent = []
 	for i in members.size():
 		if verdicts[i]!="approved": dissent.append("%s (%s)" % [names[i],verdicts[i] if verdicts[i]!="" else "no verdict"])
-		text += "## %s · %s\n\n%s\n\n" % [names[i],verdicts[i] if verdicts[i]!="" else "no verdict",answers[i].left(800)]
+		var answer = str(first[i]) if i<first.size() else ""
+		text += "## %s · %s\n\nAnswer:\n%s\n\nFinal position:\n%s\n\n" % [names[i],verdicts[i] if verdicts[i]!="" else "no verdict",answer.left(800),answers[i].left(800)]
 	return text+"Dissent: "+(", ".join(dissent) if not dissent.is_empty() else "none")+"\n"
 
 ## Saves the report as files/panels/panel-<stamp>.md in the Orchestrator's folder; never replaces a file. Returns the files/ path or "".
