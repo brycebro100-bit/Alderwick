@@ -83,7 +83,13 @@ The game keeps its settings and town data in Godot's user data directory. Provid
 
 ### Build
 
-Use the team's Godot export and packaging workflow for releases. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
+Install the Godot 4.7.2 export templates, then build the 64-bit Windows release from the project root:
+
+```powershell
+godot --headless --path . --export-release "Windows Desktop" ..\Alderwick.exe
+```
+
+The `Windows Desktop` preset embeds the project data in the executable. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
 
 ### Home screen check
 
