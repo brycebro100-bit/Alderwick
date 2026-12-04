@@ -90,6 +90,8 @@ func copy():
 	var snapshot = starnet.run_history(resident)
 	var rows = runs()
 	var notice = str(snapshot.get("message",""))
+	var heading = ""
+	var meta = ""
 	var body = notice if notice!="" else "No recent runs."
 	if not rows.is_empty():
 		index = clampi(index,0,rows.size()-1)
@@ -99,8 +101,9 @@ func copy():
 		var outcome = {"done":"Completed","end":"Completed","error":"Failed","cancelled":"Cancelled",
 			"max_turns":"Turn limit","budget":"Budget stop"}.get(reason,reason.capitalize())
 		var task = str(row.get("title","")).strip_edges()
-		body = "Run %d of %d  ·  %s  ·  %s\n\n" % [index+1,rows.size(),"Native" if engine=="native" else "Node relay",outcome]
-		body += task if task!="" else "Task title unavailable."
+		heading = task if task!="" else "Task title unavailable."
+		meta = "Run %d of %d · %s · %s" % [index+1,rows.size(),"Native" if engine=="native" else "Node relay",outcome]
+		body = ""
 		var at = str(row.get("at","")).replace("T"," ")
 		var model = str(row.get("model","")).strip_edges()
 		body += "\n\n%s%s" % [at,("  ·  "+model) if at!="" and model!="" else model]
@@ -116,7 +119,7 @@ func copy():
 		var reply = str(row.get("preview","")).strip_edges()
 		if reply!="": body += "\n\n"+reply
 		if notice!="": body = notice+"\n\n"+body
-	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"body":with_note(body),
+	return {"title":starnet.name_of(resident)+" · Run history","subtitle":starnet.growth.line(starnet.name_of(resident)),"heading":heading,"meta":meta,"body":(heading+"\n\n" if heading!="" else "")+with_note(body.strip_edges()),
 		"hint":"↑ / ↓   Browse runs     1-5   Rate     R   Rewind     J / Esc   Close"}
 
 func outputs_copy(row):

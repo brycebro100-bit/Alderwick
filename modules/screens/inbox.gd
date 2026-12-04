@@ -26,6 +26,8 @@ func list_select(value):
 
 func copy():
 	var rows = entries()
+	var heading = ""
+	var meta = ""
 	var body = "No messages collected yet."
 	var hint = "R   Check watched channels     Esc   Close"
 	var subtitle = starnet.inbox.notice
@@ -39,8 +41,9 @@ func copy():
 			displayed = {"draft":row.id}
 			subtitle = "%s draft · %d of %d" % [entry.name,index+1,rows.size()]
 			var state = {"waiting":"Waiting to be written","writing":"Being written","ready":"Ready for review","sending":"Sending","failed":"Not sent"}[row.status]
-			body = "%s · by %s\n%s%s\nTo %s %s\n\n%s" % [row.title,row.resident,state,": "+row.note if row.note!="" else "",
-				"everyone in the Signal group" if starnet.Channels.is_group(entry) else starnet.Channels.platform(entry.kind),entry.channel_id,row.text]
+			heading = str(row.title)
+			meta = "%s · by %s · To %s %s" % [state,row.resident,"everyone in the Signal group" if starnet.Channels.is_group(entry) else starnet.Channels.platform(entry.kind),entry.channel_id]
+			body = (row.note+"\n\n" if row.note!="" else "")+row.text
 			hint = "↑ / ↓   Browse     X   Discard     R   Check channels     Esc   Close"
 			if row.status=="ready": hint = "↑ / ↓   Browse     Enter   Send exactly this     X   Discard     Esc   Close"
 		else:
@@ -49,14 +52,16 @@ func copy():
 			subtitle = "%s · %d of %d" % [row.name,index+1,rows.size()]
 			var from = row.author
 			if row.get("sender","") not in ["",row.author]: from += " (sender ID %s)" % row.sender
-			body = "%s · %s\n\n%s" % [from,row.timestamp,row.text]
+			heading = str(row.get("title",row.name))
+			meta = "%s · %s" % [from,row.timestamp]
+			body = row.text
 			hint = "↑ / ↓   Browse     R   Check channels     Esc   Close"
 			if assigned>=-1:
 				body += "\n\nSummarizing shares this text with the configured model for %s." % starnet.name_of(assigned)
 				hint = "↑ / ↓   Browse     Enter   Summarize     R   Check channels     Esc   Close"
 	var shown = note if note!="" else starnet.replies.note
 	if shown!="": body = shown+"\n\n"+body
-	return {"title":"Channel inbox","subtitle":subtitle,"body":body,"hint":hint}
+	return {"title":"Channel inbox","subtitle":subtitle,"heading":heading,"meta":meta,"body":body,"hint":hint}
 
 func key(code):
 	match code:

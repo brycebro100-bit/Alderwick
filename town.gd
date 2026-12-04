@@ -79,6 +79,7 @@ func _exit_tree():
 	if away_since>=0: TownReport.mark_seen(Time.get_unix_time_from_system()*1000.0)
 var removing = null   # the connector or schedule that a second X press removes
 var reader_body = RichTextLabel.new()
+var reader_rendered = []
 var reader_mode = ""
 var reader_more_open = false
 var render_scale = 1.0
@@ -691,6 +692,7 @@ func screen_overlay():
 		if desk_tools_open:
 			var tools = [key_button("Helpers",KEY_F6),key_button("Memory",KEY_M),key_button("History",KEY_J),key_button("Model",KEY_V),key_button("Engine",KEY_G)]
 			var pop = Rect2(r.position.x+236,by-tools.size()*32-10,190,tools.size()*32+5)
+			if card: pop.position.y = minf(pop.position.y,card_box.position.y-pop.size.y-8)
 			panel(pop,"10242d",8,"5ef2ff")
 			for i in tools.size(): command_row(Rect2(pop.position.x+5,pop.position.y+4+i*32,pop.size.x-10,29),tools[i][0],int(tools[i][1].substr(4)))
 
@@ -1287,6 +1289,7 @@ func ask_catalog(mode,placeholder,text,secret=false):
 		orch_open = true
 	reader_body.hide()
 	reader_body.clear()
+	reader_rendered = []
 	task_mode = mode
 	task_edit.placeholder_text = placeholder
 	task_edit.secret = secret
@@ -1373,9 +1376,26 @@ func draw_reader():
 	var aside = screen.aside(r,top)
 	if aside>0: reader_body.size.x = wd-60-aside-24
 	if copy.has("rows"): screen.draw_rows(r,copy.rows,top,content_bottom-fs(12)-8)
-	if reader_body.text!=copy.body:
-		reader_body.text = copy.body
-		if copy.body!="": reader_body.scroll_to_line(0)
+	var rendered = [copy.get("heading",""),copy.get("meta",""),copy.body]
+	if reader_rendered!=rendered:
+		reader_rendered = rendered
+		reader_body.clear()
+		if rendered[0]!="":
+			reader_body.push_font(bold)
+			reader_body.push_font_size(fs(22))
+			reader_body.add_text(str(rendered[0])+"\n")
+			reader_body.pop()
+			reader_body.pop()
+		if rendered[1]!="":
+			reader_body.push_color(Color(MUTED))
+			reader_body.add_text(str(rendered[1])+"\n")
+			reader_body.pop()
+		if rendered[0]!="" or rendered[1]!="": reader_body.add_text("\n")
+		var body_text = str(copy.body)
+		if rendered[0]!="" and body_text.begins_with(str(rendered[0])+"\n\n"):
+			body_text = body_text.substr(str(rendered[0]).length()+2)
+		reader_body.add_text(body_text)
+		reader_body.scroll_to_line(0)
 
 func time_text(t):
 	return TownContext.clock(t)
@@ -1562,6 +1582,7 @@ func reader_input(e):
 			if e.keycode in [KEY_M,KEY_K,KEY_J,KEY_L,KEY_ESCAPE]:
 				reader_body.hide()
 				reader_body.clear()
+				reader_rendered = []
 			get_viewport().set_input_as_handled()
 		return true
 	return false

@@ -25,6 +25,8 @@ func list_select(value):
 
 func copy():
 	var rows = entries()
+	var heading = ""
+	var meta = ""
 	var body = "No quests yet. Press I to import one, or ask a resident to add one."
 	if not starnet.quests.ready: body = "The quest log could not be read."
 	var planner = starnet.quest_refresh
@@ -38,8 +40,9 @@ func copy():
 		subtitle += " · %d of %d" % [index+1,rows.size()]
 		var contract = {"run":"a task bound to it ends normally","artifact":"the file files/%s is written" % row.key,"connector":"connector %s is available" % row.key,
 			"skill":"skill %s is enabled" % row.key,"attest":"you confirm it","fact":"a resident saves a memory containing \"%s\"" % row.key}[row.type]
-		body = "#%d %s\n%s · for %s · added by %s\nCompletes when %s.\n%s" % [row.id,row.title,row.status.capitalize(),
-			row.resident if row.resident!="" else "the town",row.by if row.by!="" else "you",contract,row.desc]
+		heading = "#%d %s" % [row.id,row.title]
+		meta = "%s · for %s · added by %s" % [row.status.capitalize(),row.resident if row.resident!="" else "the town",row.by if row.by!="" else "you"]
+		body = "Completes when %s.\n\n%s" % [contract,row.desc]
 		for item in row.steps: body += "\n%s %s. %s %s" % ["✓" if item.done else "·",item.key,item.label,item.note]
 		if row.pending: body += "\n\nProposed as finished:\n"+row.evidence
 		if row.note!="": body += "\n\n"+row.note
@@ -65,7 +68,7 @@ func copy():
 		more.append("S   Set steps")
 		if not planner.state.steps.is_empty(): more.append_array(["F   Current step done","B   Take one back"])
 	elif planner.state.northStar!="": more.append_array(["G   Yes, that is it","R   No"])
-	return {"title":"Quest log","subtitle":subtitle,"body":with_note(about+"\n\n"+body),"hint":hint,"more":"     ".join(PackedStringArray(more))}
+	return {"title":"Quest log","subtitle":subtitle,"heading":heading,"meta":meta,"body":with_note(body+"\n\n"+about),"hint":hint,"more":"     ".join(PackedStringArray(more))}
 
 func key(code):
 	var planner = starnet.quest_refresh
