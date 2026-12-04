@@ -74,9 +74,15 @@ func _finished(result: int, code: int, _headers: PackedStringArray, body: Packed
 			return
 		var version = data.get("appVersion", "")
 		var schema = data.get("routeSchemaV", "")
-		if not version is String: version = ""
-		if schema is float and schema == floor(schema): schema = int(schema)
-		if not (schema is String or schema is int or schema is float): schema = ""
+		if not version is String:
+			_emit("invalid")
+			return
+		if data.has("routeSchemaV"):
+			if not (schema is int or schema is float) or not is_finite(float(schema)) or float(schema) != floor(float(schema)):
+				_emit("invalid")
+				return
+			schema = int(schema)
 		_emit("ready" if data.ready else "unavailable", version.left(100), str(schema).left(100))
+
 
 

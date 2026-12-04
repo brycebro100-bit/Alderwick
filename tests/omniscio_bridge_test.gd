@@ -55,6 +55,21 @@ func run() -> void:
 	await wait_finished()
 	check("unready never ready", events.size() == 2 and events[1].state == "unavailable")
 	events.clear()
+	response("200 OK", '{"ok":true,"app":"Omniscio","ready":true,"appVersion":42}')
+	bridge.refresh()
+	await wait_finished()
+	check("non-string version rejected", events.size() == 2 and events[1] == {"state":"invalid","app_version":"","route_schema":""})
+	events.clear()
+	response("200 OK", '{"ok":true,"app":"Omniscio","ready":true,"routeSchemaV":1.5}')
+	bridge.refresh()
+	await wait_finished()
+	check("fractional schema rejected", events.size() == 2 and events[1].state == "invalid")
+	events.clear()
+	response("200 OK", '{"ok":true,"app":"Omniscio","ready":true,"routeSchemaV":"3"}')
+	bridge.refresh()
+	await wait_finished()
+	check("string schema rejected", events.size() == 2 and events[1].state == "invalid")
+	events.clear()
 	response("401 Unauthorized", '{}')
 	bridge.refresh()
 	await wait_finished()
@@ -108,6 +123,7 @@ func run() -> void:
 	check("offline bounded", events.size() == 2 and events[1].state in ["unavailable", "timeout"])
 	bridge.queue_free()
 	quit(1 if failures else 0)
+
 
 
 
