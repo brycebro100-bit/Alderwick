@@ -32,6 +32,7 @@ var composer = LineEdit.new()
 var status = Label.new()
 var send = Button.new()
 var attach = Button.new()
+var handoff_button = Button.new()
 var attach_dialog: FileDialog
 var queue_task_button = Button.new()
 var inspect = Button.new()
@@ -220,6 +221,11 @@ func _ready():
 	attach.tooltip_text = "Copy a supported local file into this resident's workspace and add its path to the task prompt."
 	attach.pressed.connect(attach_local_file)
 	row.add_child(attach)
+	handoff_button.text = "Hand off"
+	handoff_button.tooltip_text = "Summarize this conversation into a handoff note and start fresh"
+	handoff_button.pressed.connect(hand_off)
+	handoff_button.hide()
+	row.add_child(handoff_button)
 	composer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	composer.text_submitted.connect(submit)
 	composer.text_changed.connect(func(_value): update_send())
@@ -526,6 +532,11 @@ func answer(decision):
 	last_state = ""
 	refresh()
 
+func hand_off():
+	feedback = town.starnet.start_handoff(recipient)
+	last_state = ""
+	refresh()
+
 func submit(value):
 	var sn = town.starnet
 	value = value.strip_edges()
@@ -687,7 +698,9 @@ func refresh():
 	send.text = "Steer" if busy else "Send"
 	queue_task_button.visible = queued
 	queue_task_button.disabled = composer.text.strip_edges()==""
-	status.text = feedback if feedback!="" else ("Working on it…" if busy and pending==null else "")
+	var hint = "Context almost full — Hand off keeps the important parts." if gauge_state.get("level")=="crit" and handoff_button.visible else ""
+	var failed = str(rec.get("handoff_error",""))
+	status.text = feedback if feedback!="" else (failed if failed!="" else ("Working on it…" if busy and pending==null else hint))
 	status.visible = status.text!=""
 	update_send()
 	var shape = str([recipient,rec.get("runId"),rec.get("status"),rec.get("text","").length(),rec.get("lines",[]).size(),pending!=null,rec.get("ctx"),sn.budget.live_at,queued,sn.queued_tasks_for(recipient).size(),sn.task_queue_error(recipient)])
@@ -724,6 +737,7 @@ func show_gauge():
 	gauge.add_theme_color_override("font_color",g.colour)
 	gauge.add_theme_color_override("font_hover_color",g.colour.lightened(0.2))
 	gauge_bar.visible = g.level!="unknown"
+	handoff_button.visible = recipient>=0 and g.level in ["warn","crit"] and not town.starnet.run_active(recipient)
 	gauge_bar.queue_redraw()
 
 func draw_gauge():

@@ -45,6 +45,7 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 - Optional model providers, connectors, and resident tools.
 - Windowed play starts maximized above the Windows taskbar. Display settings also offer fullscreen.
 - Town backups and bounded rewind points for resident work files.
+- **Hand off** in a resident's chat (shown when the context gauge is high) saves a short note under `files/handoffs/` and starts a fresh conversation that opens with it.
 - In **Report → Backups**, use **← / →** to select any saved snapshot and press **R** twice to request its restore at next launch. Alderwick saves a safety copy before applying a restore. Use **I** to import a backup ZIP from another device and **E** to open the local backups folder for copying snapshots between devices. Imports are checked against the restore allow-list and bounded by archive, entry, and expanded-size limits before they are saved.
 
 ## Menus and controls
