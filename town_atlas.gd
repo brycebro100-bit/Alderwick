@@ -50,8 +50,8 @@ static func draw(t):
 			t.panel(r,"16303b",6)
 		if t.tab==0:
 			t.stamp(Vector2(44,y+26),i)
-			t.label(73,y+23,t.w.PLACES[i],16,t.INK,t.bold)
-			t.label(73,y+42,t.w.ROLES[i],13,t.MUTED)
+			t.label(73,y+23,str(i+1)+"  "+t.w.PLACES[i],16,t.INK,t.bold)
+			t.label(73,y+42,("Visited" if t.explorer.visited.has(i) else "Not visited")+"  ·  "+t.w.ROLES[i],13,t.MUTED)
 			t.label(t.side-40,y+33,"›",21,t.MUTED)
 			t.tag(r,id)
 		elif t.tab==1:
@@ -134,14 +134,21 @@ static func draw_map(t,systems):
 				t.panel(box,"213d45f5",5)
 				t.label(box.position.x+12,box.position.y+19,name_text,14,"f6f1de",t.bold)
 				t.tag(box,"district:%d" % k)
-		for i in (6 if t.w.zoom>=1.7 else 0):
+		for i in 6:
 			var p = t.project(t.w.sites[i]+Vector3(0,0.1,2.82))
-			var title = t.w.PLACES[i]
+			if t.w.zoom<1.7:
+				var marker_box = Rect2(p-Vector2(9,9),Vector2(18,18))
+				if t.map_rect.encloses(marker_box) and marker_box.position.y>top+62 and marker_box.end.y<t.map_rect.end.y-66:
+					t.panel(marker_box,"405a4b" if t.explorer.visited.has(i) else "8a5d1f",5,"d8ded9")
+					t.label(marker_box.position.x+5,marker_box.position.y+14,str(i+1),12,"ffffff",t.bold)
+					t.tag(marker_box,"place:%d" % i)
+				continue
+			var title = ("✓ " if t.explorer.visited.has(i) else "○ ")+t.w.PLACES[i]
 			var tw = t.bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
 			var r = Rect2(p-Vector2(tw*0.5+12,0),Vector2(tw+24,24))
 			if not t.map_rect.encloses(r) or r.position.y<top+62 or r.end.y>t.map_rect.end.y-66: continue
 			t.panel(r,"1f7f8e" if t.selected_type=="place" and t.selected==i else "0d1a22e6",6,"2d5a68")
-			t.dot(r.position+Vector2(8,12),2.8,t.w.TONES[i])
+			t.dot(r.position+Vector2(8,12),2.8,"78966a" if t.explorer.visited.has(i) else "ffc65e")
 			t.label(r.position.x+15,r.position.y+17,title,13,"ffffff" if t.selected_type=="place" and t.selected==i else t.INK,t.bold)
 			t.tag(r,"place:%d" % i)
 	var marker = t.project(t.explorer.position+Vector3.UP*1.86)
