@@ -19,6 +19,7 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 - Resident tasks, run history, ratings, and work files.
 - A town interface with recruiting, resident growth, and a quest log.
 - Optional model providers, connectors, and resident tools.
+- Windowed play starts maximized above the Windows taskbar. Display settings also offer fullscreen.
 - Town backups and bounded rewind points for resident work files.
 
 ## Menus and controls

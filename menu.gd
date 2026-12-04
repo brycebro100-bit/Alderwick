@@ -144,10 +144,19 @@ func save_settings():
 	for k in s: cfg.set_value("settings",k,s[k])
 	cfg.save(SETTINGS_PATH)
 
+func apply_display_mode():
+	var current = DisplayServer.window_get_mode()
+	if s.window==1:
+		if current not in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]:
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	elif current in [DisplayServer.WINDOW_MODE_FULLSCREEN,DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]:
+		# Windows maximizes inside the work area, keeping the taskbar clear.
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED)
+
 func apply():
 	var w = town.w
 	if not town.get_tree().root.get_meta("headless_test",false):
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if s.window==1 else DisplayServer.WINDOW_MODE_WINDOWED)
+		apply_display_mode()
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if s.vsync==1 else DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = FPS[s.fps]
 	var q = s.quality
