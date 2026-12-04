@@ -151,7 +151,7 @@ func draw_rows(r,_rows,top,bottom):
 	var details = ["Give the Orchestrator a goal.","%d active task%s" % [active,"" if active==1 else "s"],
 		"%d waiting for you" % data.waiting,"%d saved output%s" % [data.outputs,"" if data.outputs==1 else "s"]]
 	var captions = ["Describe what you want done.","No active tasks. View workflow jobs." if active==0 else ("Open the Orchestrator and crew board." if active>1 else "Open the live task and crew console."),
-		"All clear. Nothing needs a decision." if data.waiting==0 else "Review approvals, replies and held work.","No saved outputs yet. Finished work appears here." if data.outputs==0 else "Review notes and files from completed work."]
+		"All clear. Nothing needs a decision." if data.waiting==0 else "Review approvals, replies and held work.","No saved files yet. Notes and files from tasks appear here; chat answers stay in chat." if data.outputs==0 else "Review notes and files from completed work."]
 	if not data.readable:
 		details[3] = "Output library needs attention"
 		captions[3] = "Open results to see the saved-data warning."
