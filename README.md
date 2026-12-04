@@ -19,21 +19,37 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 - Shared walking eases speed, turns smoothly, rounds corners, and makes room for other walkers.
 
 - Home screen with quick actions for starting work, checking live tasks, answering requests, and reviewing results.
+- Home's **Next up** recommendation routes you to the most urgent approval, active task, schedule, failure, or task start. Press **N** to open it. The progress card also shows how many routines are scheduled or paused.
 - A **Latest result** line on Home shows the most recent finished task (Orchestrator or resident): who, the goal, Finished / Failed with the reason / Cancelled, and how long ago. Choose it, or press **L**, to open the chat where the full answer is. Before anything has finished it says so.
 - With two or more tasks running, **Check progress** names who is working (for example "Orchestrator and Mira working") and opens the Orchestrator console with the whole crew board. One running task still opens straight to its desk.
 - When a task ends, the field log says where to look: "Mira finished: <goal>. See Home (F2)." or "Mira could not finish <goal>: <reason>. Open Home (F2) to try again." A chat task that finishes without writing an answer says so instead of reporting a failure.
 - Live Home totals for daily spending, waiting requests, and saved outputs. Open Home with **F2**, the town menu, or the map's Home button.
 - Resident tasks, run history, ratings, and work files.
+- Open **Skills** to manage packaged skill preferences; press **L** to browse crew personal skills with owner, description, and instruction preview. Search across owners and skill text with **S**, or clear the search with **C**. Press **X** twice to delete a personal skill, or **A** to choose a resident and review the copy before **A** confirms sharing. Malformed libraries are protected, and sharing never replaces a skill with the same slug.
+- Maintain resident memories from the desk's Memory screen: add a player-authored fact with **A**, search with **S**, edit the selected fact with **E**, and forget it with **X** twice to confirm. New facts are added only if capacity remains; changes use bounded, validated atomic saves and unreadable memory files are left untouched.
+- Search the Second Brain's proposals and kept facts with **S** across subjects, relations, objects, descriptions, and provenance; press **C** to clear. Keep, edit, discard, mark wrong, and forget still apply to the selected result. Proposal storage is size-bounded, validated, and saved atomically; unreadable data is left untouched and shown in the screen.
+- Search run history by task, result, model, date, resident, or output path with **S**; use **C** to clear the search. Press **P** to load a previous task into the matching chat composer without sending it. Use **Research brief**, **Plan and start**, or **Review work** in chat to fill in an editable task prompt. **Save current** stores a named prompt on this PC; choose one later to fill the composer, or delete it after confirmation.
+- Run history now keeps a small tool activity receipt for new native runs, including the tool name, whether it finished or was denied, and whether you approved it. Receipts omit tool arguments and returned content, hold at most 32 entries per run, and can be searched with **S**.
+- Search collected channel messages and reply drafts by content, person, channel, or status with **S** in the Inbox; use **C** to clear.
+- Search the quest log by title, description, resident, status, step, or evidence with **/**; use **C** to clear the search.
+- In Outputs, use **V** or **View file** to open a saved text, document, or image output directly; **Folder** still opens its containing folder.
+- Open **Town menu → Work → Resident files** to browse each resident's complete `files/` workspace, including drafts and files that were never registered as outputs. Select text or supported office documents for a bounded preview; **V** opens supported local documents and images. Press **S** on a file to review a copy to another resident at the same relative path; **A** confirms, including any replacement. Symbolic links and paths outside a resident workspace are blocked.
+- Search saved files from channels by filename, connector, or size with **S**; **C** clears the filter. Select a file and press **Enter** to copy it to a resident, or **X** twice to delete it.
+- Queue follow-up tasks for a busy resident with **Queue** in Town chat. **Queue** on the resident desk or **Q** opens that resident's ordered queue, where you can remove a task, clear the queue after confirmation, or resume a task blocked by current run limits. Queues hold up to 10 tasks per resident and save on this PC; after a restart they stay paused until you press **R** to resume. Alderwick bounds and validates the queue file, saves changes atomically, and leaves unreadable data untouched.
+- In Town chat, use **Attach** to copy a local Word, Excel, notebook, text, or supported image file into the selected Orchestrator or resident workspace. Limits match the resident readers: 4 MB for Office documents, 1 MB for images, and 64 KB for text. Alderwick avoids replacing existing files and adds an editable `files/attachments/...` reference to your prompt. The copied file stays in that workspace if you later remove the reference.
+- Build a workflow from **Town menu → Work → Workflow builder**. Choose **Research then review**, **Draft then edit**, or compose a custom handoff sequence of up to 20 resident tasks. On review, press **A** to save it under a name on this PC, or **S** to start. Choose **Saved workflows** to review, start, schedule, or delete saved entries; scheduling supports daily local times and intervals from 5 minutes to 7 days, and requires a separate trigger review and **A** confirmation. Deletion requires confirmation. The local library is capped at 20 entries and protected from overwrite if its data cannot be read. Press **I** to import and review a workflow JSON file; imported workflows and schedules require a separate Start or Schedule confirmation. The Orchestrator's schedule rail shows next-run timing or event triggers and the last outcome for completed routines; interrupted routines are labeled for review. Daily resident task schedules show how long remains on the in-game clock until the next run, and record whether the latest launch completed, stopped, or was skipped.
+- Search workflow job history with **S** across names, statuses, residents, tasks, results, and notes; **C** clears search. Select a completed or stopped job and press **R** twice to retry the saved sequence from its first step. The retry is revalidated and retains its original input; the confirmation calls out follow-on queues or reply drafts.
 - A town interface with recruiting, resident growth, and a quest log.
 - Optional model providers, connectors, and resident tools.
 - Windowed play starts maximized above the Windows taskbar. Display settings also offer fullscreen.
 - Town backups and bounded rewind points for resident work files.
+- In **Report → Backups**, use **← / →** to select any saved snapshot and press **R** twice to request its restore at next launch. Alderwick saves a safety copy before applying a restore. Use **I** to import a backup ZIP from another device and **E** to open the local backups folder for copying snapshots between devices. Imports are checked against the restore allow-list and bounded by archive, entry, and expanded-size limits before they are saved.
 
 ## Menus and controls
 
 ### Omniscio Companion
 
-Open **Town menu → Connect → Companion** to check the optional Omniscio service. The connection starts off each game session; choose **Enable health check** to request public service status, **Refresh** to check again, or **Turn off** to stop. It does not save credentials or change town data. When Omniscio is offline, the screen reports that it is unavailable.
+Open **Town menu → Connect → Companion** to check the optional Omniscio service. The connection starts off each game session; choose **Enable health check** to request public service status, **Refresh** to check again, or **Turn off** to stop. It shows the five most recent status updates for the current session. It does not save credentials or change town data. When Omniscio is offline, the screen reports that it is unavailable.
 
 Every menu follows the same layout: one highlighted main action, related actions in labelled groups, a keyboard shortcut badge on each row, and **Esc** to go back one level.
 
@@ -83,13 +99,7 @@ The game keeps its settings and town data in Godot's user data directory. Provid
 
 ### Build
 
-Install the Godot 4.7.2 export templates, then build the 64-bit Windows release from the project root:
-
-```powershell
-godot --headless --path . --export-release "Windows Desktop" ..\Alderwick.exe
-```
-
-The `Windows Desktop` preset embeds the project data in the executable. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
+Build with `work\build.ps1`. Do not use `--export-release`: it replaces the raw `art/` images with imported textures, `surfaces.gd` can no longer read them, and the town renders flat and untextured. Keep the renderer set to Forward+ and the Windows rendering driver set to Direct3D 12.
 
 ### Home screen check
 

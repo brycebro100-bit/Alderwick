@@ -100,14 +100,50 @@ func due(seconds,eligible: Callable = Callable()):
 		return []
 	return out
 
-func describe(names):
+## Stores the latest launch attempt or completed run for the routine rail.
+func set_outcome(id,outcome,detail="",at=0):
+	for i in items.size():
+		if int(items[i].id)!=int(id): continue
+		var changed = items[i].duplicate(true)
+		changed.last_outcome = str(outcome).left(24)
+		changed.last_detail = str(detail).strip_edges().left(180)
+		changed.last_attempt = int(at) if at>0 else int(Time.get_unix_time_from_system())
+		var updated = items.duplicate(true)
+		updated[i] = changed
+		return save(updated,next_id)
+	return false
+
+func describe(names,seconds=0):
 	if items.is_empty(): return "No scheduled tasks."
 	var lines = PackedStringArray()
 	for item in items:
-		lines.append(describe_item(item,names))
+		lines.append(describe_item(item,names,seconds))
 	return "\n".join(lines)
 
-func describe_item(item,names):
+func describe_item(item,names,seconds=0):
 	var name = names[item.resident] if item.resident>=0 and item.resident<names.size() else "Orchestrator"
 	var state = "paused" if item.get("paused",false) else "daily"
-	return "#%d  %02d:%02d %s  %s: %s" % [item.id,item.hour,item.minute,state,name,item.task.left(80)]
+	var next = "paused" if item.get("paused",false) else next_due(item,seconds)
+	var previous = ""
+	if int(item.get("last_attempt",0))>0:
+		var at = Time.get_datetime_dict_from_unix_time(int(item.last_attempt))
+		var outcome = str(item.get("last_outcome","started"))
+		previous = " · last %s %02d:%02d" % [outcome,int(at.hour),int(at.minute)]
+		if outcome in ["skipped","failed","cancelled","stopped"] and str(item.get("last_detail",""))!="": previous += " (%s)" % str(item.last_detail).left(28)
+	return "#%d  %02d:%02d %s · %s%s · %s: %s" % [item.id,item.hour,item.minute,state,next,previous,name,item.task.left(30)]
+
+## The game clock advances only while the town runs. Describe the delay in game time, not real time.
+static func next_due(item,seconds):
+	var now = game_minutes(seconds)
+	var day = int(floor(float(now)/1440.0))
+	var minute_of_day = posmod(now,1440)
+	var target = int(item.hour)*60+int(item.minute)
+	if day>int(item.get("last_day",day-1)) and minute_of_day>=target: return "due now"
+	var next_day = day if target>minute_of_day else day+1
+	if next_day<=int(item.get("last_day",day-1)): next_day = int(item.last_day)+1
+	var remaining = next_day*1440+target-now
+	if remaining<=0: return "due now"
+	if remaining<60: return "due in %dm game time" % remaining
+	if remaining<1440: return "due in %dh%02dm game time" % [remaining/60,remaining%60]
+	var days = int(floor(float(remaining)/1440.0))
+	return "due in %d game day%s" % [days,"" if days==1 else "s"]

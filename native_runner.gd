@@ -6,6 +6,8 @@ extends RefCounted
 const Provider = preload("res://native_provider.gd")
 const MAX_TURNS = 8
 const CONTEXT_CHARS = 60000
+const MAX_ACTIVITY_RECEIPTS = 32
+const MAX_ACTIVITY_SUMMARY = 140
 
 var cfg = {}
 var system = ""
@@ -26,6 +28,9 @@ var tokens_out = 0
 var sent_estimate = 0      # characters/4 of everything in the latest request (system words, messages, tool list)
 var context = {}           # the latest request's size: {used, measured}; measured = the provider counted it
 var tool_count = 0
+var activity_receipts = []
+var activity_by_call = {}
+var activity_omitted = 0
 var budget = null          # native_budget.gd (optional): prices each turn and enforces the caps
 var price = {"in":0.0,"out":0.0,"source":"local"}
 var payer = ""             # the resident the spend is charged to
@@ -46,6 +51,8 @@ func start(c,sys,prompt,tool_box):
 	return next_turn()
 
 func cancel():
+	if waiting!=null: update_activity(waiting,"Cancelled")
+	if job: update_activity(job.call,"Cancelled")
 	if provider:
 		provider.fail("cancelled")
 		provider.on_delta = Callable()
@@ -64,13 +71,18 @@ func answer(decision):
 	if waiting.name=="ask_player": decision = "deny"
 	if decision=="once": approved[waiting.id] = true
 	else:
+		update_activity(waiting,"Denied")
 		add_tool_result(waiting,"The user denied this action.")
 		line("✗ denied: "+waiting.name,Color("ff8a7a"))
 		pending.pop_front()
+	if decision=="once":
+		mark_activity_approved(waiting)
+		update_activity(waiting,"Approved")
 	waiting = null
 
 func answer_question(text):
 	if waiting==null or waiting.name!="ask_player" or text.strip_edges()=="": return false
+	update_activity(waiting,"Answered")
 	add_tool_result(waiting,text.strip_edges().left(2000))
 	pending.pop_front()
 	waiting = null
@@ -148,13 +160,16 @@ func use_fallback(why):
 func run_tool(call):
 	var def = tools.def(call.name)
 	if def==null:
+		start_activity(call,"Unavailable")
 		add_tool_result(call,"No tool called '%s'. Available: %s" % [call.name,", ".join(PackedStringArray(tools.names()))])
 		pending.pop_front()
 		return
 	if def.get("consent",false) and not approved.has(call.id):
+		start_activity(call,"Awaiting approval",def)
 		waiting = call
 		if on_consent.is_valid(): on_consent.call(call.name,tools.label(call.name,call.args))
 		return
+	start_activity(call,"Running",def)
 	tool_count += 1
 	line("⋯ "+call.name+" "+JSON.stringify(call.args).left(60),Color("ffc65e"))
 	var result = tools.run(call.name,call.args)
@@ -164,6 +179,7 @@ func run_tool(call):
 	finish_tool(call,str(result))
 
 func finish_tool(call,result):
+	update_activity(call,"Finished")
 	line("  ↳ "+result.replace("\n"," ").left(64),Color("9fe8c0"))
 	add_tool_result(call,result)
 	pending.pop_front()
@@ -174,6 +190,29 @@ func finish_tool(call,result):
 		status = "done"
 		stop_reason = "no_progress"
 		line("stopped: %s gave the same result 3 times" % call.name,Color("ffc65e"))
+
+## A durable receipt stores a generic tool description and status, never arguments or results.
+func start_activity(call,status,definition=null):
+	if activity_by_call.has(call.id):
+		update_activity(call,status)
+		return
+	if activity_receipts.size()>=MAX_ACTIVITY_RECEIPTS:
+		activity_omitted += 1
+		activity_by_call[call.id] = null
+		return
+	var description = str(definition.get("description","Tool unavailable.")) if definition is Dictionary else "Tool unavailable."
+	description = " ".join(PackedStringArray(description.replace("\r"," ").replace("\n"," ").split(" ",false))).left(MAX_ACTIVITY_SUMMARY)
+	var receipt = {"tool":str(call.name).left(64),"summary":description,"status":status}
+	activity_receipts.append(receipt)
+	activity_by_call[call.id] = receipt
+
+func update_activity(call,status):
+	if activity_by_call.has(call.id) and activity_by_call[call.id] is Dictionary:
+		activity_by_call[call.id].status = status
+
+func mark_activity_approved(call):
+	if activity_by_call.has(call.id) and activity_by_call[call.id] is Dictionary:
+		activity_by_call[call.id].approved = true
 
 func add_tool_result(call,content):
 	messages.append({"role":"tool","tool_call_id":call.id,"name":call.name,"content":content})

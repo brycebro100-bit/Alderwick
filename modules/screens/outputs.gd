@@ -1,12 +1,13 @@
 extends "res://modules/screens/screen.gd"
 ## A library of the output notes and recorded files in the saved run ledger.
 const Memory = preload("res://native_memory.gd")
+const SAFE_OPEN_EXTENSIONS = ["txt","md","csv","json","jsonl","log","yaml","yml","toml","pdf","docx","xlsx","pptx","odt","ods","odp","png","jpg","jpeg","gif","webp","bmp","tif","tiff"]
 var query = ""
 var resident_filter = "All residents"
 var status_filter = "All statuses"
 var index = 0
 
-func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_S,KEY_R,KEY_F,KEY_K,KEY_D,KEY_O]
+func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_S,KEY_R,KEY_F,KEY_K,KEY_D,KEY_O,KEY_V]
 
 func rows():
  var result = []
@@ -77,6 +78,48 @@ func open_folder(row):
  if not DirAccess.dir_exists_absolute(folder): note = "This file folder is no longer available."; return
  OS.shell_open(folder)
 
+func open_output_file(row):
+ var path = str(row.path).replace("\\","/")
+ if not path.begins_with("files/") or path.contains(":"):
+  note = "There is no local file for this output."
+  return
+ if not SAFE_OPEN_EXTENSIONS.has(path.get_extension().to_lower()):
+  note = "Direct opening is limited to document, text, and image files. Use Folder to inspect this output."
+  return
+ if row.who.contains("/") or row.who.contains("\\") or row.who.contains(":") or row.who in [".",".."]:
+  note = "This resident path cannot be opened."
+  return
+ var base = OS.get_user_data_dir().path_join("core-native").path_join(Memory.resident_key("" if row.who=="Orchestrator" else row.who)).path_join("files")
+ var user_root = DirAccess.open(OS.get_user_data_dir())
+ var native_root = DirAccess.open(base.get_base_dir().get_base_dir())
+ if user_root==null or user_root.is_link("core-native") or native_root==null or native_root.is_link(Memory.resident_key("" if row.who=="Orchestrator" else row.who)):
+  note = "This output path cannot be opened."
+  return
+ var root_parent = DirAccess.open(base.get_base_dir())
+ if root_parent==null or root_parent.is_link("files"):
+  note = "This output path cannot be opened."
+  return
+ var relative = path.trim_prefix("files/")
+ var components = relative.split("/",false)
+ if components.is_empty() or components.any(func(part): return part in [".",".."] or part==""):
+  note = "This output path cannot be opened."
+  return
+ var parent = base
+ for component in components:
+  var directory = DirAccess.open(parent)
+  if directory==null or directory.is_link(component):
+   note = "This output path cannot be opened."
+   return
+  parent = parent.path_join(component)
+ var file_path = base.path_join(relative).simplify_path()
+ if not FileAccess.file_exists(file_path):
+  note = "This output file is no longer available."
+  return
+ if OS.shell_open(file_path)!=OK:
+  note = "Could not open this output file."
+ else:
+  note = "Opened %s." % path.get_file()
+
 func choose(id,run_action):
  var found = rows()
  var selected = int(id.get_slice("@",0))
@@ -88,6 +131,7 @@ func choose(id,run_action):
   1: decide(found[index],"kept")
   2: decide(found[index],"discarded")
   3: open_folder(found[index])
+  4: open_output_file(found[index])
 
 func key(code):
  var found = rows()
@@ -101,6 +145,10 @@ func key(code):
  elif code==KEY_F:
   var statuses = ["All statuses","Needs a decision","Kept","Discarded"]
   status_filter = statuses[(statuses.find(status_filter)+1)%statuses.size()]; index = 0
+ elif code==KEY_V and not found.is_empty():
+  index = clampi(index,0,found.size()-1)
+  if SAFE_OPEN_EXTENSIONS.has(found[index].path.get_extension().to_lower()): open_output_file(found[index])
+  else: note = "Select a document, text, or image output to open it."
  elif not found.is_empty():
   index = clampi(index,0,found.size()-1)
   match code:
@@ -116,7 +164,7 @@ func copy():
  subtitle += " · Newest 500 runs or 2 MB"
  if not starnet.budget.outputs.readable: subtitle = "Saved outputs could not be read; no changes will be saved."
  elif starnet.budget.outputs.save_error: subtitle = "Some outputs could not be saved."
- return {"title":"Outputs library","subtitle":subtitle,"body":with_note("No outputs match these filters."),"rows":found,"hint":"S   Search     R   Resident     F   Status     ↑ / ↓   Select     Enter   Open run     Esc   Close"}
+ return {"title":"Outputs library","subtitle":subtitle,"body":with_note("No outputs match these filters."),"rows":found,"hint":"S   Search     R   Resident     F   Status     V   View file     ↑ / ↓   Select     Enter   Open run     Esc   Close"}
 
 func draw_rows(r,found,top,bottom):
  var t = town
@@ -131,7 +179,9 @@ func draw_rows(r,found,top,bottom):
   t.panel(box,"16303b" if i==index else "10232d",6,"5ef2ff" if i==index else "")
   t.tag(box,"pick:"+row.id)
   var buttons = [["Open","toggle:%s@0" % row.id],["Keep","toggle:%s@1" % row.id],["Discard","toggle:%s@2" % row.id]]
-  if row.path.begins_with("files/"): buttons.append(["Folder","toggle:%s@3" % row.id])
+  if row.path.begins_with("files/"):
+   buttons.append(["Folder","toggle:%s@3" % row.id])
+   if SAFE_OPEN_EXTENSIONS.has(row.path.get_extension().to_lower()): buttons.append(["View file","toggle:%s@4" % row.id])
   var width = buttons.reduce(func(sum,item): return sum+t.bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,t.fs(14)).x+24,0.0)+8
   var room = box.size.x-width-24
   t.label(box.position.x+12,box.position.y+t.fs(15)+5,row.who+" · "+row.title+" · "+row.status,t.fs(15),t.INK,t.bold,room)

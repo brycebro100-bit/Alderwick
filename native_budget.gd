@@ -191,7 +191,19 @@ func charge(resident_name,usd):
 	save_ledger()
 
 ## problem: what went wrong, in the provider's words, when the run failed.
-func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,reply,engine="native",artifacts=[],deliverable={},problem="",run_id=""):
+func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,reply,engine="native",artifacts=[],deliverable={},problem="",run_id="",activity=[],activity_omitted=0,tool_count=0):
+	var receipts = []
+	if activity is Array:
+		for receipt in activity:
+			if receipts.size()>=32: break
+			if not receipt is Dictionary: continue
+			var tool = str(receipt.get("tool","" )).strip_edges()
+			var summary = str(receipt.get("summary","" )).strip_edges()
+			var status = str(receipt.get("status","" )).strip_edges()
+			if tool=="" or status not in ["Awaiting approval","Approved","Denied","Running","Finished","Answered","Unavailable","Cancelled"]: continue
+			var saved = {"tool":tool.left(64),"summary":summary.left(140),"status":status}
+			if receipt.get("approved",false)==true: saved.approved = true
+			receipts.append(saved)
 	ledger.runs.push_front({"at":Time.get_datetime_string_from_system(),"ts":int(Time.get_unix_time_from_system()*1000),
 		"resident":resident_name,"model":model,"engine":engine,
 		"in":tokens_in,"out":tokens_out,"usd":snappedf(usd,0.000001),"source":source,"end":reason,
@@ -199,6 +211,9 @@ func record_run(resident_name,model,tokens_in,tokens_out,usd,source,reason,task,
 		"artifacts":artifacts,"deliverable":deliverable})
 	ledger.runs[0].output_key = Crypto.new().generate_random_bytes(16).hex_encode()
 	if run_id!="": ledger.runs[0].runId = run_id
+	if not receipts.is_empty(): ledger.runs[0].activity = receipts
+	if activity_omitted>0: ledger.runs[0].activityOmitted = mini(activity_omitted,1000000)
+	if tool_count>0: ledger.runs[0].toolCount = mini(tool_count,1000000)
 	if problem.strip_edges()!="": ledger.runs[0].problem = problem.strip_edges().left(300)
 	outputs.seed([ledger.runs[0]])
 	if ledger.runs.size()>200: ledger.runs.resize(200)

@@ -6,7 +6,7 @@ const FieldHud = preload("res://field_hud.gd")
 const GROUPS = {
 	"Explore": [["Town map","map"],["Town chat","chat"],["Home screen","work_home"],["Change camera","camera"],["Return to ward","home"],["Field post","post"],["Help","help"]],
 	"Crew": [["Recruit","recruit"],["Recipes","recipes"],["Resident desk","resident"],["Custom resident","new"],["Orchestrator","console"],["Memory","memory"],["Run history","history"],["Skills","skills"],["Second brain","brain"]],
-	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Crew helpers","helpers"],["Workflows","workflow"],["Layout gallery","layouts"]],
+	"Work": [["Quest log","quests"],["Job board","jobs"],["Dashboard","dashboard"],["Town report","report"],["Outputs","outputs"],["Resident files","files"],["Crew helpers","helpers"],["Workflow builder","workflow"],["Layout gallery","layouts"]],
 	"Connect": [["Companion","companion"],["Inbox","inbox"],["Connections","connections"],["Catalog","catalog"],["Media files","media"],["Phone link","phone"]],
 	"System": [["Settings","settings"],["AI connection","ai"],["Setup guide","setup"],["Features","features"],["Save game","save"],["Pause menu","pause"]]
 }
@@ -117,6 +117,7 @@ func open_action(t,id):
 			if id=="helpers": t.open_helper_panel(-1)
 			if id=="workflow": t.open_workflow_picker()
 		"memory","history": t.screens[id].open_for(resident)
+		"files": t.screens.files.open()
 		"work_home": t.screens.home.open()
 		"dashboard": t.screens.widgets.open()
 		"companion","skills","brain","report","outputs","layouts","media","phone","inbox","catalog","quests","jobs","features": t.screens[id].open()

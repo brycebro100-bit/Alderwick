@@ -4,6 +4,8 @@ var bridge = null
 var enabled = false
 var port = 19519
 var status = {"state":"disconnected", "app_version":"", "route_schema":""}
+## Session-only status trail; it never writes to town or user data.
+var recent_checks = []
 
 func keys(): return [KEY_E,KEY_R]
 
@@ -17,6 +19,8 @@ func ensure_bridge():
 
 func update_status(snapshot):
 	status = snapshot.duplicate(true)
+	recent_checks.push_front({"state":str(status.get("state","unknown")),"at":Time.get_datetime_string_from_system()})
+	if recent_checks.size()>5: recent_checks.resize(5)
 	town.ui.queue_redraw()
 
 func key(code):
@@ -46,6 +50,10 @@ func copy():
 		var schema = str(status.get("route_schema",""))
 		if version!="": body += "\nApp version: "+version
 		if schema!="": body += "\nRoute schema: "+schema
+	if not recent_checks.is_empty():
+		body += "\n\nRecent status changes (this session):"
+		for check in recent_checks:
+			body += "\n%s · %s" % [check.at, str(messages.get(check.state,"Unknown status"))]
 	body += "\n\nOnly public service health is checked. No credentials are saved or town data changed."
 	return {"title":"Companion","subtitle":"Optional Omniscio connection · separate from your town", "body":body,
 		"hint":("E   Turn off     R   Refresh" if enabled else "E   Enable health check")+"     Esc   Close"}

@@ -9,7 +9,7 @@ var sampled_at = -100000
 var snapshot = {}
 
 func keys():
-	return [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_ENTER,KEY_KP_ENTER,KEY_1,KEY_2,KEY_3,KEY_4,KEY_L]
+	return [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_ENTER,KEY_KP_ENTER,KEY_1,KEY_2,KEY_3,KEY_4,KEY_L,KEY_N]
 
 func open(text=""):
 	index = 0
@@ -24,6 +24,11 @@ func summary():
 	for who in starnet.runs:
 		if starnet.run_active(who): active.append(who)
 	active.sort()
+	var schedules = starnet.schedule_entries()
+	var paused_schedules = schedules.filter(func(row): return row.get("paused",false)).size()
+	var approvals = town.screens.needs.approvals().filter(func(row): return row.kind=="Approval").size()
+	var failed_runs = town.screens.needs.failed_runs()
+	failed_runs.sort_custom(func(a,b): return a.since>b.since)
 	var saved = 0
 	for run in starnet.budget.outputs.runs:
 		if not run is Dictionary: continue
@@ -36,7 +41,7 @@ func summary():
 		for n in artifacts.size():
 			var item = artifacts[n]
 			if item is Dictionary and str(item.get("path",item.get("target","")))!="" and decisions.get("file-%d" % n,"")!="discarded": saved += 1
-	snapshot = {"name":starnet.guide.player_name(),"active":active,"latest":latest_result(),"waiting":town.screens.needs.count(),"outputs":saved,
+	snapshot = {"name":starnet.guide.player_name(),"active":active,"schedules":schedules,"paused_schedules":paused_schedules,"approvals":approvals,"failed_runs":failed_runs,"latest":latest_result(),"waiting":town.screens.needs.count(),"outputs":saved,
 		"spent":starnet.budget.spent(),"cap":starnet.budget.caps.town_day,
 		"readable":starnet.budget.outputs.readable and not starnet.budget.outputs.save_error}
 	sampled_at = Time.get_ticks_msec()
@@ -74,10 +79,25 @@ func working_caption(active):
 func copy():
 	var name = summary().name
 	return {"title":"Home","subtitle":("Welcome back, "+name+". " if name!="" else "Your town at a glance. ")+"Choose what to do next.",
-		"body":"","rows":[],"hint":"1   Start work     2   Check progress     3   Answer requests     4   Open results     L   Latest result     Esc   Return to town"}
+		"body":"","rows":[],"hint":"N   Next up     1   Start work     2   Check progress     3   Answer requests     4   Open results     L   Latest result     Esc   Return to town"}
+
+## Choose the most useful existing route from the current town state.
+func next_recommendation(data):
+	if data.approvals>0:
+		return {"title":"Review %d approval%s" % [data.approvals,"" if data.approvals==1 else "s"],"action":"needs"}
+	if not data.active.is_empty():
+		return {"title":"Check %d active task%s" % [data.active.size(),"" if data.active.size()==1 else "s"],"action":"progress"}
+	if not data.schedules.is_empty():
+		return {"title":"Review %d scheduled routine%s" % [data.schedules.size(),"" if data.schedules.size()==1 else "s"],"action":"progress"}
+	if not data.failed_runs.is_empty():
+		return {"title":"Review the latest failure","action":"failure"}
+	if data.waiting>0:
+		return {"title":"Review %d item%s waiting for you" % [data.waiting,"" if data.waiting==1 else "s"],"action":"needs"}
+	return {"title":"Start a task","action":"start"}
 
 func key(code):
 	if code>=KEY_1 and code<=KEY_4: choose(ACTIONS[code-KEY_1],true)
+	elif code==KEY_N: choose("next_up",true)
 	elif code==KEY_L: choose("latest",true)
 	elif code in [KEY_ENTER,KEY_KP_ENTER]: choose(ACTIONS[index],true)
 	elif code in [KEY_LEFT,KEY_RIGHT]: index = clampi(index+(-1 if code==KEY_LEFT else 1),0,3)
@@ -90,6 +110,15 @@ func close():
 	town.orch_open = false
 
 func choose(action,run):
+	if action=="next_up":
+		if run: choose(next_recommendation(summary()).action,true)
+		return
+	if action=="failure":
+		if run:
+			var failures = summary().failed_runs
+			town.screens.needs.open()
+			if not failures.is_empty(): town.screens.needs.pick = failures[0].id
+		return
 	if action=="latest":
 		if run: open_latest()
 		return
@@ -102,12 +131,13 @@ func choose(action,run):
 			town.town_chat.open(-1)
 		"progress":
 			sampled_at = -100000
-			var active = summary().active
-			if active.is_empty(): town.screens.jobs.open()
+			var fresh = summary()
+			var active = fresh.active
+			if active.is_empty() and fresh.schedules.is_empty(): town.screens.jobs.open()
 			else:
 				close()
 				# With several tasks the Orchestrator console shows the whole crew board; one task opens straight to it.
-				if active.size()>1 or active[0]==-1:
+				if active.is_empty() or active.size()>1 or active[0]==-1:
 					town.orch_open = true
 					town.explorer.viewing = -1
 				else: town.explorer.viewing = active[0]
@@ -140,7 +170,16 @@ func draw_rows(r,_rows,top,bottom):
 	var spent = "$%.2f spent today" % data.spent
 	spent += " / $%.2f daily cap" % data.cap if data.cap>0 else " / no daily cap"
 	t.panel(Rect2(x,top,width,44),"0b1d26",7,"2d4a54")
-	t.label(x+14,top+28,spent,t.fs(14),"bfe4d9",t.mono,width-28)
+	var budget_width = minf(380,width*0.44)
+	t.label(x+14,top+28,spent,t.fs(13),"bfe4d9",t.mono,budget_width-24)
+	var recommendation = next_recommendation(data)
+	var next_box = Rect2(x+budget_width,top+3,width-budget_width-3,38)
+	var next_hover = t.hover=="toggle:next_up"
+	t.panel(next_box,"1b3a43" if next_hover else "102832",6,"7aebe1" if next_hover else "2d4a54")
+	t.tag(next_box,"toggle:next_up")
+	t.label(next_box.position.x+12,next_box.position.y+13,"NEXT UP",t.fs(10),"7aebe1",t.mono,76)
+	t.label(next_box.position.x+88,next_box.position.y+25,recommendation.title,t.fs(13),t.INK,t.bold,next_box.size.x-126)
+	t.label(next_box.end.x-34,next_box.position.y+24,"N  ›",t.fs(11),"bfe4d9",t.mono,28)
 	top += 58
 	var gap = 12
 	var card_width = (width-gap)/2
@@ -149,9 +188,16 @@ func draw_rows(r,_rows,top,bottom):
 	var strip = Rect2(x,top+2*card_height+2*gap,width,LATEST_HEIGHT)
 	var active = data.active.size()
 	var titles = ["Start work","Check progress","Answer requests","Open results"]
-	var details = ["Give the Orchestrator a goal.","%d active task%s" % [active,"" if active==1 else "s"],
+	var schedule_count = data.schedules.size()
+	var paused_count = data.paused_schedules
+	var progress_detail = "%d active task%s" % [active,"" if active==1 else "s"]
+	if schedule_count>0:
+		progress_detail += " · %d scheduled" % schedule_count
+		if paused_count>0: progress_detail += " · %d paused" % paused_count
+	var details = ["Give the Orchestrator a goal.",progress_detail,
 		"%d waiting for you" % data.waiting,"%d saved output%s" % [data.outputs,"" if data.outputs==1 else "s"]]
-	var captions = ["Describe what you want done.","No active tasks. View workflow jobs." if active==0 else ("Open the Orchestrator and crew board." if active>1 else "Open the live task and crew console."),
+	var no_active_caption = ("Open the Orchestrator to review or pause scheduled work." if schedule_count>0 else "No active tasks. View workflow jobs.")
+	var captions = ["Describe what you want done.",no_active_caption if active==0 else ("Open the Orchestrator and crew board." if active>1 else "Open the live task and crew console."),
 		"All clear. Nothing needs a decision." if data.waiting==0 else "Review approvals, replies and held work.","No saved files yet. Notes and files from tasks appear here; chat answers stay in chat." if data.outputs==0 else "Review notes and files from completed work."]
 	if not data.readable:
 		details[3] = "Output library needs attention"

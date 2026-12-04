@@ -4,8 +4,9 @@ extends "res://modules/screens/screen.gd"
 var index = 0
 var shown_id = 0   # the quest on screen, which Enter, N and X act on
 var picker: FileDialog
+var query = ""
 
-func keys(): return [KEY_UP,KEY_DOWN,KEY_I,KEY_S,KEY_F,KEY_B,KEY_G,KEY_R,KEY_T,KEY_A,KEY_ENTER,KEY_KP_ENTER,KEY_N,KEY_X]
+func keys(): return [KEY_UP,KEY_DOWN,KEY_I,KEY_S,KEY_F,KEY_B,KEY_G,KEY_R,KEY_T,KEY_A,KEY_ENTER,KEY_KP_ENTER,KEY_N,KEY_X,KEY_SLASH,KEY_C]
 
 func open(text=""):
 	index = 0
@@ -14,7 +15,13 @@ func open(text=""):
 func entries():
 	var rows = starnet.quests.items.duplicate()
 	rows.reverse()
-	return rows.filter(func(row): return row.status=="proposed")+rows.filter(func(row): return row.status=="open")+rows.filter(func(row): return row.status=="done")
+	rows = rows.filter(func(row): return row.status=="proposed")+rows.filter(func(row): return row.status=="open")+rows.filter(func(row): return row.status=="done")
+	if query=="": return rows
+	var needle = query.to_lower()
+	return rows.filter(func(row):
+		var searchable = [str(row.get("id","")),str(row.get("title","")),str(row.get("desc","")),str(row.get("status","")),str(row.get("resident","")),str(row.get("by","")),str(row.get("evidence","")),str(row.get("note",""))]
+		for item in row.get("steps",[]): searchable.append(str(item.get("key",""))+" "+str(item.get("label",""))+" "+str(item.get("note","")))
+		return " ".join(searchable).to_lower().contains(needle))
 
 func list_entries(): return entries().map(func(row): return str(row.title))
 func list_index(): return index
@@ -30,9 +37,11 @@ func copy():
 	var body = "No quests yet. Press I to import one, or ask a resident to add one."
 	if not starnet.quests.ready: body = "The quest log could not be read."
 	var planner = starnet.quest_refresh
-	var hint = "I   Import quest     T   Goal     A   Planner %s     Esc   Close" % ("off" if planner.state.on else "on")
+	var hint = "/   Search     C   Clear     I   Import quest     T   Goal     A   Planner %s     Esc   Close" % ("off" if planner.state.on else "on")
 	var subtitle = "%d open · %d suggested" % [rows.filter(func(row): return row.status=="open").size(),rows.filter(func(row): return row.status=="proposed").size()]
+	if query!="": subtitle += " · Search: "+query
 	shown_id = 0
+	if rows.is_empty() and query!="": body = "No quests match ‘%s’. Press C to clear the search." % query
 	if not rows.is_empty():
 		index = clampi(index,0,rows.size()-1)
 		var row = rows[index]
@@ -80,6 +89,11 @@ func key(code):
 			note = ""
 			index = maxi(0,index+(-1 if code==KEY_UP else 1))
 		KEY_I: import_file()
+		KEY_SLASH: ask("Search quests by title, description, resident, status, step or evidence. Leave blank to show all.",query,"search")
+		KEY_C:
+			query = ""
+			index = 0
+			note = "Search cleared."
 		KEY_S:
 			if planner.state.goal=="": note = "Press T to set a goal first."
 			else: ask("Up to 8 steps toward your goal, separated by ;  then press Enter","; ".join(PackedStringArray(planner.state.steps.map(func(item): return item.text))),"steps")
@@ -104,7 +118,8 @@ func key(code):
 
 func entry(text,tag):
 	var planner = starnet.quest_refresh
-	if tag=="steps": open("Steps saved." if planner.set_steps(text) else "Could not save the steps.")
+	if tag=="search": query = text.strip_edges(); index = 0
+	elif tag=="steps": open("Steps saved." if planner.set_steps(text) else "Could not save the steps.")
 	else: open(("Goal cleared." if text.strip_edges()=="" else "Goal saved.") if planner.set_goal(text) else "Could not save the goal.")
 
 func import_file():

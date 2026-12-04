@@ -3,17 +3,30 @@ extends "res://modules/screens/screen.gd"
 
 var index = 0
 var displayed = {}   # {draft} or {row, resident}: what Enter and X act on
+var query = ""
 
-func keys(): return [KEY_UP,KEY_DOWN,KEY_R,KEY_X,KEY_ENTER,KEY_KP_ENTER]
+func keys(): return [KEY_UP,KEY_DOWN,KEY_R,KEY_X,KEY_ENTER,KEY_KP_ENTER,KEY_S,KEY_C]
 
 func open(text=""):
 	starnet.replies.note = ""
 	index = 0
 	displayed = {}
+	query = ""
 	return super(text)
 
 func entries():
-	return starnet.drafts.visible(starnet.connectors)+starnet.inbox.visible(starnet.connectors)
+	var all = starnet.drafts.visible(starnet.connectors)+starnet.inbox.visible(starnet.connectors)
+	if query=="": return all
+	var needle = query.to_lower()
+	return all.filter(func(row):
+		var fields = ["title","name","author","sender","text","status","timestamp","channel_id","connector","resident"]
+		var searchable = PackedStringArray()
+		for field in fields:
+			if row.has(field): searchable.append(str(row[field]))
+		var connector_id = str(row.get("connector",""))
+		if connector_id!="" and starnet.connectors.items.has(connector_id):
+			searchable.append(str(starnet.connectors.items[connector_id].get("name",connector_id)))
+		return " ".join(searchable).to_lower().contains(needle))
 
 func list_entries(): return entries().map(func(row): return str(row.get("title",row.get("author",row.get("name","Message"))))+(" · "+str(row.get("timestamp","")).replace("T"," ").left(16) if row.has("timestamp") else ""))
 func list_index(): return index
@@ -32,6 +45,7 @@ func copy():
 	var hint = "R   Check watched channels     Esc   Close"
 	var subtitle = starnet.inbox.notice
 	if not starnet.inbox.readable: body = "The saved inbox could not be read."
+	elif rows.is_empty() and query!="": body = "No messages match ‘%s’. Press C to clear the search." % query
 	displayed = {}
 	if not rows.is_empty():
 		index = clampi(index,0,rows.size()-1)
@@ -71,6 +85,8 @@ func copy():
 	if shown!="":
 		body = shown+"\n\n"+body
 		display_body = shown+"\n\n"+display_body
+	if query!="": subtitle += (" · " if subtitle!="" else "")+"Search: "+query
+	hint = hint.replace("Esc   Close","S   Search     C   Clear     Esc   Close")
 	return {"title":"Channel inbox","subtitle":subtitle,"heading":heading,"meta":meta,"body":body,"display_body":display_body,"hint":hint}
 
 func key(code):
@@ -81,6 +97,14 @@ func key(code):
 			displayed = {}
 			starnet.replies.note = ""
 			index = step(index,code,entries().size())
+		KEY_S:
+			ask("Search messages and drafts by text, person, channel, or status. Leave blank to show all.",query,"search")
+		KEY_C:
+			query = ""
+			index = 0
+			displayed = {}
+			note = "Search cleared."
+			starnet.replies.note = ""
 		KEY_R:
 			note = ""
 			starnet.inbox.begin(starnet.connectors)
@@ -103,3 +127,12 @@ func key(code):
 			elif not displayed.is_empty():
 				note = starnet.summarize_inbox(displayed.row,displayed.resident)
 				if note=="": note = "Summary task started."
+
+func entry(text,tag):
+	if tag!="search": return
+	query = text.strip_edges()
+	index = 0
+	displayed = {}
+	removing = null
+	starnet.replies.note = ""
+	note = "Search updated." if query!="" else "Showing all messages and drafts."

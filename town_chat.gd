@@ -6,6 +6,23 @@ extends PanelContainer
 ## token count.
 
 const MenuTheme = preload("res://menu_theme.gd")
+const NativeTools = preload("res://native_tools.gd")
+const ATTACHMENT_TEXT_LIMIT = 65536
+const ATTACHMENT_DOCUMENT_LIMIT = 4194304
+const ATTACHMENT_IMAGE_LIMIT = 1000000
+const ATTACHMENT_OFFICE = ["docx","xlsx","ipynb"]
+const ATTACHMENT_IMAGES = ["png","jpg","jpeg","webp"]
+const ATTACHMENT_EXTENSIONS = ATTACHMENT_OFFICE + ATTACHMENT_IMAGES + ["txt","md","csv","json","yaml","yml","xml","log"]
+const TASK_TEMPLATES = [
+	{"label":"Research brief","prompt":"Research this question using current, reliable sources. Compare at least two independent sources, note uncertainty, and give me a concise brief with links. Question: "},
+	{"label":"Plan and start","prompt":"Break this goal into a short ordered plan. Tell me what you need from me, then start the first step you can do safely. Goal: "},
+	{"label":"Review work","prompt":"Review this work for correctness, missing cases, and clarity. Give the most important findings first, explain how to reproduce issues, and suggest specific fixes. Work or folder: "}
+]
+const CUSTOM_TEMPLATES_PATH = "user://core-native/task-templates.json"
+const CUSTOM_TEMPLATES_LIMIT = 20
+const TEMPLATE_NAME_LIMIT = 48
+const TEMPLATE_PROMPT_LIMIT = 4000
+const TEMPLATE_FILE_LIMIT = 393216
 var town
 var recipient = -1
 var draft = {}
@@ -14,6 +31,9 @@ var transcript = RichTextLabel.new()
 var composer = LineEdit.new()
 var status = Label.new()
 var send = Button.new()
+var attach = Button.new()
+var attach_dialog: FileDialog
+var queue_task_button = Button.new()
 var inspect = Button.new()
 var stop = Button.new()
 var allow = Button.new()
@@ -24,6 +44,16 @@ var who_label = Label.new()
 var who_detail = Label.new()
 var who_growth = Label.new()   # level, XP to next, confidence and reliability
 var starters = HFlowContainer.new()
+var template_picker = OptionButton.new()
+var save_template_button = Button.new()
+var delete_template_button = Button.new()
+var template_hint = Label.new()
+var save_template_dialog = ConfirmationDialog.new()
+var save_template_name = LineEdit.new()
+var delete_template_dialog = ConfirmationDialog.new()
+var custom_templates = []
+var custom_templates_readable = true
+var pending_delete_template = ""
 var gauge = Button.new()           # the context gauge: a bar under a short label; click to show the token count
 var gauge_bar = Control.new()
 var gauge_state = {}
@@ -32,6 +62,7 @@ var last_state = ""
 var last_roster = ""
 var feedback = ""
 var refresh_left = 0.0
+var last_starters = ""
 
 func style(bg,edge,radius=8,margin=10):
 	var s = StyleBoxFlat.new()
@@ -180,6 +211,10 @@ func _ready():
 	column.add_child(status)
 	var row = HBoxContainer.new()
 	column.add_child(row)
+	attach.text = "Attach"
+	attach.tooltip_text = "Copy a supported local file into this resident's workspace and add its path to the task prompt."
+	attach.pressed.connect(attach_local_file)
+	row.add_child(attach)
 	composer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	composer.text_submitted.connect(submit)
 	composer.text_changed.connect(func(_value): update_send())
@@ -188,6 +223,51 @@ func _ready():
 	send.theme_type_variation = "PrimaryButton"
 	send.pressed.connect(func(): submit(composer.text))
 	row.add_child(send)
+	queue_task_button.text = "Queue"
+	queue_task_button.tooltip_text = "Add this as a follow-up task for this resident. It starts after current work finishes."
+	queue_task_button.pressed.connect(queue_composer)
+	queue_task_button.hide()
+	row.add_child(queue_task_button)
+	var templates_row = HBoxContainer.new()
+	templates_row.add_theme_constant_override("separation",6)
+	column.add_child(templates_row)
+	template_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	template_picker.tooltip_text = "Choose a saved task to fill the composer. It will not be sent until you press Send."
+	template_picker.item_selected.connect(select_custom_template)
+	templates_row.add_child(template_picker)
+	save_template_button.text = "Save current"
+	save_template_button.tooltip_text = "Save the current composer text to your local task template library."
+	save_template_button.pressed.connect(open_save_template)
+	templates_row.add_child(save_template_button)
+	delete_template_button.text = "Delete…"
+	delete_template_button.tooltip_text = "Delete the selected saved template after confirmation."
+	delete_template_button.disabled = true
+	delete_template_button.pressed.connect(confirm_delete_template)
+	templates_row.add_child(delete_template_button)
+	template_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	template_hint.add_theme_font_size_override("font_size",MenuTheme.px(town,12))
+	template_hint.add_theme_color_override("font_color",Color("8fb0b8"))
+	column.add_child(template_hint)
+	add_child(save_template_dialog)
+	save_template_dialog.title = "Save task template"
+	save_template_dialog.get_ok_button().text = "Save"
+	# AcceptDialog has no get_vbox(); its own dialog_text label would overlap a custom child, so build the content here.
+	var save_template_box = VBoxContainer.new()
+	var save_template_text = Label.new()
+	save_template_text.text = "Name this reusable task template. Saving an existing name replaces its prompt."
+	save_template_box.add_child(save_template_text)
+	save_template_box.add_child(save_template_name)
+	save_template_dialog.add_child(save_template_box)
+	save_template_dialog.register_text_enter(save_template_name)
+	save_template_name.placeholder_text = "Template name"
+	save_template_name.max_length = TEMPLATE_NAME_LIMIT
+	save_template_dialog.confirmed.connect(save_custom_template)
+	add_child(delete_template_dialog)
+	delete_template_dialog.title = "Delete task template"
+	delete_template_dialog.get_ok_button().text = "Delete"
+	delete_template_dialog.confirmed.connect(delete_custom_template)
+	load_custom_templates()
+	refresh_template_picker()
 
 ## Keeps small text at least 12 px tall on the real screen at any window scale.
 func scale_text():
@@ -196,10 +276,146 @@ func scale_text():
 	who_detail.add_theme_font_size_override("font_size",MenuTheme.px(town,14))
 	who_growth.add_theme_font_size_override("font_size",MenuTheme.px(town,13))
 	gauge.add_theme_font_size_override("font_size",MenuTheme.px(town,12))
+	template_hint.add_theme_font_size_override("font_size",MenuTheme.px(town,12))
 	transcript.add_theme_font_size_override("normal_font_size",MenuTheme.px(town,16))
 	transcript.add_theme_font_size_override("bold_font_size",MenuTheme.px(town,16))
 	transcript.add_theme_font_size_override("mono_font_size",MenuTheme.px(town,14))
 	status.add_theme_font_size_override("font_size",MenuTheme.px(town,15))
+
+func valid_template(name,prompt):
+	return name is String and prompt is String and not name.strip_edges().is_empty() and name.strip_edges().length()<=TEMPLATE_NAME_LIMIT and not prompt.strip_edges().is_empty() and prompt.length()<=TEMPLATE_PROMPT_LIMIT
+
+func load_custom_templates():
+	custom_templates.clear()
+	custom_templates_readable = true
+	if not FileAccess.file_exists(CUSTOM_TEMPLATES_PATH): return
+	var file = FileAccess.open(CUSTOM_TEMPLATES_PATH,FileAccess.READ)
+	if file==null or file.get_length()>TEMPLATE_FILE_LIMIT:
+		custom_templates_readable = false
+		template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+		return
+	var data = JSON.parse_string(file.get_as_text())
+	if not data is Dictionary or data.get("version")!=1 or not data.get("templates") is Array or data.templates.size()>CUSTOM_TEMPLATES_LIMIT:
+		custom_templates_readable = false
+		template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+		return
+	var seen = {}
+	for row in data.templates:
+		if not row is Dictionary or not valid_template(row.get("name"),row.get("prompt")):
+			custom_templates_readable = false
+			custom_templates.clear()
+			template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+			return
+		var name = str(row.name).strip_edges()
+		var key = name.to_lower()
+		if seen.has(key):
+			custom_templates_readable = false
+			custom_templates.clear()
+			template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+			return
+		seen[key] = true
+		custom_templates.append({"name":name,"prompt":str(row.prompt)})
+	if template_hint.text=="Saved templates could not be read. The library is protected from being overwritten.": template_hint.text = ""
+
+func save_custom_templates():
+	if not custom_templates_readable or custom_templates.size()>CUSTOM_TEMPLATES_LIMIT: return false
+	var payload = {"version":1,"templates":custom_templates}
+	var json = JSON.stringify(payload)
+	if json.to_utf8_buffer().size()>TEMPLATE_FILE_LIMIT: return false
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CUSTOM_TEMPLATES_PATH.get_base_dir()))
+	var file = FileAccess.open(CUSTOM_TEMPLATES_PATH+".tmp",FileAccess.WRITE)
+	if file==null: return false
+	file.store_string(json)
+	file.flush()
+	var ok = file.get_error()==OK
+	file.close()
+	if not ok: return false
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(CUSTOM_TEMPLATES_PATH+".tmp"),ProjectSettings.globalize_path(CUSTOM_TEMPLATES_PATH))==OK
+
+func refresh_template_picker():
+	template_picker.clear()
+	template_picker.add_item("Saved templates…")
+	template_picker.set_item_disabled(0,true)
+	for item in custom_templates: template_picker.add_item(str(item.name))
+	var selected = template_picker.selected
+	delete_template_button.disabled = not custom_templates_readable or selected<1 or selected>custom_templates.size()
+	if not custom_templates_readable:
+		save_template_button.disabled = true
+		template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+	else:
+		save_template_button.disabled = false
+		if template_hint.text=="Saved templates could not be read. The library is protected from being overwritten.": template_hint.text = ""
+		if template_hint.text=="": template_hint.text = "Choose a saved template to fill the composer; Save current stores its text on this PC. Nothing is sent until you press Send."
+
+func select_custom_template(index):
+	var row_index = index-1
+	if row_index<0 or row_index>=custom_templates.size(): return
+	var prompt = str(custom_templates[row_index].prompt)
+	composer.text = prompt
+	composer.caret_column = prompt.length()
+	composer.grab_focus()
+	update_send()
+	template_hint.text = "Loaded “%s” into the composer. Edit it, then press Send when you are ready." % custom_templates[row_index].name
+	delete_template_button.disabled = false
+
+func open_save_template():
+	if not custom_templates_readable:
+		template_hint.text = "Saved templates could not be read. The library is protected from being overwritten."
+		return
+	if composer.text.strip_edges().is_empty():
+		template_hint.text = "Type a task in the composer first, then choose Save current."
+		return
+	if composer.text.length()>TEMPLATE_PROMPT_LIMIT:
+		template_hint.text = "This task is too long to save as a template. Keep it under %d characters." % TEMPLATE_PROMPT_LIMIT
+		return
+	save_template_name.text = ""
+	save_template_dialog.popup_centered(Vector2i(440,180))
+	save_template_name.grab_focus()
+
+func save_custom_template():
+	var name = save_template_name.text.strip_edges()
+	var prompt = composer.text
+	if not valid_template(name,prompt):
+		template_hint.text = "Enter a name (up to %d characters) and task text (up to %d characters)." % [TEMPLATE_NAME_LIMIT,TEMPLATE_PROMPT_LIMIT]
+		return
+	var key = name.to_lower()
+	var existing = custom_templates.find_custom(func(row): return str(row.name).to_lower()==key)
+	var previous = custom_templates.duplicate(true)
+	if existing>=0:
+		custom_templates[existing] = {"name":name,"prompt":prompt}
+	else:
+		if custom_templates.size()>=CUSTOM_TEMPLATES_LIMIT:
+			template_hint.text = "The template library is full (%d). Delete one before saving another." % CUSTOM_TEMPLATES_LIMIT
+			return
+		custom_templates.append({"name":name,"prompt":prompt})
+	if not save_custom_templates():
+		custom_templates = previous
+		template_hint.text = "Could not save the template. Your previous library is still available."
+		return
+	refresh_template_picker()
+	template_picker.select(existing+1 if existing>=0 else custom_templates.size())
+	delete_template_button.disabled = false
+	template_hint.text = "Saved “%s”. Choose it above to fill the composer; it will not send until you press Send." % name
+
+func confirm_delete_template():
+	var index = template_picker.selected-1
+	if index<0 or index>=custom_templates.size(): return
+	pending_delete_template = str(custom_templates[index].name)
+	delete_template_dialog.dialog_text = "Delete the saved template “%s”? This cannot be undone." % pending_delete_template
+	delete_template_dialog.popup_centered(Vector2i(460,170))
+
+func delete_custom_template():
+	var index = custom_templates.find_custom(func(row): return str(row.name)==pending_delete_template)
+	if index<0: return
+	var previous = custom_templates.duplicate(true)
+	custom_templates.remove_at(index)
+	if not save_custom_templates():
+		custom_templates = previous
+		template_hint.text = "Could not delete the template. Your previous library is still available."
+		return
+	pending_delete_template = ""
+	refresh_template_picker()
+	template_hint.text = "Deleted the saved template."
 
 func open(id):
 	scale_text()
@@ -254,10 +470,18 @@ func select_contact(index):
 	composer.grab_focus()
 
 func fill_starters():
+	var has_history = town.starnet.conversation(recipient).rows().size()>0
+	var busy = town.starnet.run_active(recipient)
+	var shape = str([recipient,has_history,busy])
+	if shape==last_starters: return
+	last_starters = shape
 	for child in starters.get_children(): child.queue_free()
-	if town.starnet.conversation(recipient).rows().size()>0: return
+	if busy: return
 	var c = town.starnet.classes.class_of(town.w.NAMES[recipient]) if recipient>=0 else {}
-	var ideas = c.get("starters",[]) if recipient>=0 else ["What is the crew working on?","Plan my week","Split this goal across the crew: "]
+	# Keep the crew-splitting entry point available after the first conversation too. The
+	# Orchestrator is the player's main way to hand a larger goal to several residents.
+	var ideas = c.get("starters",[]) if recipient>=0 else ["Split this goal across the crew: "]
+	if not has_history and recipient<0: ideas = ["What is the crew working on?","Plan my week"]+ideas
 	for idea in ideas.slice(0,3):
 		var b = Button.new()
 		b.text = idea
@@ -268,6 +492,18 @@ func fill_starters():
 			composer.grab_focus()
 			update_send())
 		starters.add_child(b)
+	if has_history:
+		for template in TASK_TEMPLATES:
+			var b = Button.new()
+			b.text = template.label
+			b.tooltip_text = template.prompt
+			b.add_theme_font_size_override("font_size",MenuTheme.px(town,14))
+			b.pressed.connect(func():
+				composer.text = template.prompt
+				composer.caret_column = template.prompt.length()
+				composer.grab_focus()
+				update_send())
+			starters.add_child(b)
 
 func dismiss():
 	hide()
@@ -301,8 +537,106 @@ func submit(value):
 			composer.clear()
 	else:
 		feedback = sn.talk(value,recipient)
-		if feedback=="" or value=="/clear": composer.clear()
+		if feedback=="" or feedback.begins_with("Queued follow-up task") or value=="/clear": composer.clear()
 		fill_starters()
+	last_state = ""
+	refresh()
+	composer.grab_focus()
+
+func attach_local_file():
+	if attach_dialog==null:
+		attach_dialog = FileDialog.new()
+		attach_dialog.title = "Attach a source file to this task"
+		attach_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		attach_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		attach_dialog.add_filter("*.docx,*.xlsx,*.ipynb,*.txt,*.md,*.csv,*.json,*.yaml,*.yml,*.xml,*.log,*.png,*.jpg,*.jpeg,*.webp","Task source files (Office documents, text, images)")
+		town.add_child(attach_dialog)
+		attach_dialog.file_selected.connect(copy_task_attachment)
+	attach_dialog.popup_centered_ratio(0.75)
+
+func attachment_name(source_name,extension,tools):
+	var stem = source_name.get_basename().validate_filename().strip_edges().replace(" ","-").left(64)
+	if stem=="" or stem in [".",".."]: stem = "attachment"
+	var folder = tools.safe_path("attachments")
+	if folder=="": return ""
+	var candidate = stem+"."+extension
+	var suffix = 2
+	while FileAccess.file_exists(tools.safe_path("attachments/"+candidate)) and suffix<10000:
+		candidate = "%s-%d.%s" % [stem,suffix,extension]
+		suffix += 1
+	return candidate if suffix<10000 else ""
+
+func copy_task_attachment(path):
+	var extension = path.get_extension().to_lower()
+	if extension not in ATTACHMENT_EXTENSIONS:
+		feedback = "Choose a Word, Excel, notebook, text, or supported image file."
+		refresh()
+		return
+	var input = FileAccess.open(path,FileAccess.READ)
+	var limit = ATTACHMENT_DOCUMENT_LIMIT if extension in ATTACHMENT_OFFICE else (ATTACHMENT_IMAGE_LIMIT if extension in ATTACHMENT_IMAGES else ATTACHMENT_TEXT_LIMIT)
+	if input==null or input.get_length()>limit:
+		feedback = "This file is over its attachment limit (%s)." % ("4 MB for Office documents, 1 MB for images, 64 KB for text files")
+		refresh()
+		return
+	var tools = NativeTools.new(town.w,recipient)
+	var relative_folder = "attachments"
+	var folder = tools.safe_path(relative_folder)
+	if folder=="":
+		feedback = "The resident's attachments folder path is unsafe."
+		refresh()
+		return
+	if DirAccess.make_dir_recursive_absolute(folder)!=OK:
+		feedback = "Could not create the resident's attachments folder."
+		refresh()
+		return
+	var filename = attachment_name(path.get_file(),extension,tools)
+	if filename=="":
+		feedback = "Could not choose a safe attachment name."
+		refresh()
+		return
+	var relative = relative_folder+"/"+filename
+	var target = tools.safe_path(relative)
+	if target=="" or FileAccess.file_exists(target):
+		feedback = "That attachment path is no longer available."
+		refresh()
+		return
+	var expected_size = input.get_length()
+	var bytes = input.get_buffer(expected_size)
+	if bytes.size()>limit or bytes.size()!=expected_size:
+		feedback = "The task file changed while it was being read."
+		refresh()
+		return
+	var temporary = target+".attach-"+Crypto.new().generate_random_bytes(8).hex_encode()+".tmp"
+	var output = FileAccess.open(temporary,FileAccess.WRITE)
+	if output==null:
+		feedback = "Could not prepare the attachment copy."
+		refresh()
+		return
+	output.store_buffer(bytes)
+	output.flush()
+	var error = output.get_error()
+	output.close()
+	if error!=OK or FileAccess.file_exists(target) or DirAccess.rename_absolute(temporary,target)!=OK:
+		DirAccess.remove_absolute(temporary)
+		feedback = "Could not copy the file into the resident's workspace."
+		refresh()
+		return
+	var reference = "Please use the attached file: files/"+relative
+	composer.text = composer.text.strip_edges()+("  " if composer.text.strip_edges()!="" else "")+reference
+	composer.caret_column = composer.text.length()
+	feedback = "Copied %s into %s's workspace and added its path to the prompt. The file stays there if you remove it from the prompt." % [filename,town.starnet.name_of(recipient)]
+	last_state = ""
+	refresh()
+	composer.grab_focus()
+
+func queue_composer():
+	var value = composer.text.strip_edges()
+	if value=="": return
+	if value=="/recap":
+		feedback = "Use Send to request a recap."
+	else:
+		feedback = town.starnet.talk(value,recipient)
+		if feedback.begins_with("Queued follow-up task"): composer.clear()
 	last_state = ""
 	refresh()
 	composer.grab_focus()
@@ -317,17 +651,21 @@ func _process(dt):
 
 func update_send():
 	send.disabled = composer.text.strip_edges()==""
+	queue_task_button.disabled = composer.text.strip_edges()==""
 
 func refresh():
 	var sn = town.starnet
 	var rec = sn.runs.get(recipient,{})
 	var busy = sn.run_active(recipient)
+	var queued = recipient>=0 and (busy or sn.checkpoint_busy(recipient) or sn.workflow_active() or not sn.queued_tasks_for(recipient).is_empty())
 	var pending = rec.get("consent")
 	var question = pending!=null and pending.get("tool")=="brief.ask"
+	attach.disabled = question
 	var state = town.crew_state(recipient)
 	who_label.text = sn.name_of(recipient)
 	var c = sn.classes.class_of(town.w.NAMES[recipient]) if recipient>=0 else {}
-	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])
+	var queue_detail = "  ·  %d queued" % sn.queued_tasks_for(recipient).size() if recipient>=0 and not sn.queued_tasks_for(recipient).is_empty() else ""
+	who_detail.text = (c.get("name","")+"  ·  "+c.get("tagline","") if not c.is_empty() else ("Leads the crew and hands out work" if recipient<0 else town.w.ROLES[recipient%6]))+"   —   "+("needs your OK" if state[0]=="needs you" else state[0])+queue_detail
 	who_detail.add_theme_color_override("font_color",Color("8fb0bd" if state[0]=="idle" else state[1]))
 	var growth = sn.growth.line(sn.name_of(recipient))
 	who_growth.text = " · ".join(growth.split(" · ").slice(0,2))
@@ -340,12 +678,16 @@ func refresh():
 		allow.visible = not question
 		deny.visible = true
 	composer.placeholder_text = "Type your answer" if question else ("Add an instruction while %s works" % sn.name_of(recipient) if busy else "Message "+sn.name_of(recipient))
+	send.text = "Steer" if busy else "Send"
+	queue_task_button.visible = queued
+	queue_task_button.disabled = composer.text.strip_edges()==""
 	status.text = feedback if feedback!="" else ("Working on it…" if busy and pending==null else "")
 	status.visible = status.text!=""
 	update_send()
-	var shape = str([recipient,rec.get("runId"),rec.get("status"),rec.get("text","").length(),rec.get("lines",[]).size(),pending!=null,rec.get("ctx"),sn.budget.live_at])
+	var shape = str([recipient,rec.get("runId"),rec.get("status"),rec.get("text","").length(),rec.get("lines",[]).size(),pending!=null,rec.get("ctx"),sn.budget.live_at,queued,sn.queued_tasks_for(recipient).size(),sn.task_queue_error(recipient)])
 	if last_state==shape: return
 	last_state = shape
+	fill_starters()
 	gauge_state = sn.context_gauge(recipient)
 	show_gauge()
 	transcript.clear()

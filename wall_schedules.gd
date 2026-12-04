@@ -328,7 +328,7 @@ func settle_loop(id,state,verdict,work,cost):
 func finish(id,state):
 	# A schedule removed while it ran has nothing left to record.
 	if ready and items.all(func(item): return int(item.id)!=id): return true
-	return update(id,{"state":state})
+	return update(id,{"state":state,"last_run":seconds(now()),"last_outcome":str(state)})
 
 func remove(id):
 	if not ready or items.all(func(item): return int(item.id)!=id): return false
@@ -352,9 +352,37 @@ func set_paused(id,paused,clock):
 
 func entries():
 	return items.map(func(item):
-		var state = "paused" if item.paused else item.state
+		var state = "paused" if item.paused else ("interrupted · review" if item.state=="interrupted" else str(item.state))
 		var zone = item.zone.name if item.has("zone") else "local"
 		if item.has("loop"):
-			state = "round %d/%d, $%.2f/$%.2f%s" % [int(item.loop.runs),int(item.loop.max),item.loop.spent,item.loop.usd,"" if item.loop.over=="" else " · ended: "+item.loop.over]
-		return {"id":"wall-%d"%int(item.id),"line":"%s · %s %s · %s" % [item.name,item.time,zone,state],
+			state = "paused · round %d/%d" % [int(item.loop.runs),int(item.loop.max)] if item.paused else ("round %d/%d, $%.2f/$%.2f%s" % [int(item.loop.runs),int(item.loop.max),item.loop.spent,item.loop.usd,"" if item.loop.over=="" else " · ended: "+item.loop.over])
+		var timing = next_run_hint(item,now())
+		var previous = ""
+		if int(item.get("last_run",0))>0:
+			var ended = Time.get_datetime_dict_from_unix_time(int(item.last_run))
+			previous = " · last %s %02d:%02d" % [str(item.get("last_outcome","finished")),int(ended.hour),int(ended.minute)]
+		return {"id":"wall-%d"%int(item.id),"line":"%s · %s %s · %s%s%s" % [item.name,item.time,zone,state," · "+timing if timing!="" else "",previous],
 			"paused":item.paused,"editable":true})
+
+## Short status for the compact schedule rail; event driven triggers have no clock time.
+static func next_run_hint(item,clock):
+	if item.paused or item.get("state","")=="interrupted" or item.get("loop",{}).get("over","")!="": return ""
+	if not item.get("queued",[]).is_empty(): return "queued handoff"
+	clock = zoned(item,clock)
+	match item.get("kind","daily"):
+		"every":
+			var remaining = maxi(0,int(item.get("every",0))-(real_minutes(clock)-int(item.get("last",0))))
+			return "due now" if remaining==0 else "in %dm" % remaining
+		"daily":
+			var target = int(item.get("minute",0))
+			if int(item.get("last_day",0))<day(clock) and target<=minute(clock): return "due now"
+			var remaining = target-minute(clock)
+			if remaining<=0: remaining += 1440
+			return "in %dh%02d" % [remaining/60,remaining%60]
+		"once":
+			if int(item.get("last",0))>0: return "completed"
+			return str(item.time).trim_prefix("once ")
+		"cron": return "cron trigger"
+		"folder": return "when a file arrives"
+		"hook": return "on webhook"
+	return ""

@@ -100,7 +100,8 @@ const SCREENS = {"companion":preload("res://modules/screens/companion.gd"),"home
 	"history":preload("res://modules/screens/history.gd"),"connectors":preload("res://modules/screens/connectors.gd"),
 	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
 	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
-	"night_drafts":preload("res://modules/screens/night_drafts.gd"),"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd")}
+	"night_drafts":preload("res://modules/screens/night_drafts.gd"),"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd"),
+	"workflow_starter":preload("res://modules/screens/workflow_starter.gd"),"task_queue":preload("res://modules/screens/task_queue.gd"),"files":preload("res://modules/screens/files.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -221,7 +222,12 @@ func _ready():
 		if task_mode=="screen":
 			task_edit.hide()
 			task_mode = "task"
-			text_owner[0].entry(text,text_owner[1])
+			var owner = text_owner[0]
+			var tag = text_owner[1]
+			text_owner = []
+			owner.entry(text,tag)
+			var another_surface = task_edit.visible or town_chat.visible or starnet_panel.visible or (menu!=null and menu.state!="")
+			if text_owner.is_empty() and not another_surface and not reader_body.visible: show_screen(owner)
 			return
 		if task_mode=="newres_answer":
 			newres_entry(text)
@@ -477,7 +483,7 @@ func hint_buttons(hint):
 			for i in range(1,6): out.append(key_button(str(i)+" ★",KEY_0+i))
 			out.append(key_button("Clear rating",KEY_0))
 		else:
-			var code = KEY_ESCAPE if keys.ends_with("Esc") else (KEY_ENTER if keys=="Enter" else OS.find_keycode_from_string(keys))
+			var code = KEY_ESCAPE if keys.ends_with("Esc") else (KEY_ENTER if keys=="Enter" else (KEY_SLASH if keys=="/" else OS.find_keycode_from_string(keys)))
 			out.append(key_button(title if title!="" else keys,code))
 	return out
 
@@ -536,6 +542,9 @@ func click(id):
 	if id=="desk_tools":
 		desk_tools_open = not desk_tools_open
 		ui.queue_redraw()
+		return
+	if id=="desk_queue":
+		screens.task_queue.open_for(explorer.viewing)
 		return
 	if id=="minimize_reader":
 		minimize_panel("reader",str(reader_mode).capitalize())
@@ -659,7 +668,7 @@ func screen_overlay():
 	task_edit.position = Vector2(r.position.x,r.end.y+16)
 	task_edit.size = Vector2(r.size.x-192,36)
 	if task_edit.visible: draw_entry_actions(task_edit.position+Vector2(task_edit.size.x+6,0))
-	if task_note!="" and not task_edit.visible: label(r.position.x+360,r.end.y+34,task_note.left(110),fs(14),"ffc65e" if not task_note.begins_with("Sent") else "6dffb0",null,r.size.x-370)
+	if task_note!="" and not task_edit.visible: label(r.position.x+360,r.end.y+34,task_note.left(110),fs(14),"6dffb0" if task_note.begins_with("Sent") or task_note.begins_with("Queued") else "ffc65e",null,r.size.x-370)
 	var card_box = Rect2()
 	if card:
 		card_box = draw_journal_approval(Rect2(r.position.x+20,card_bottom-92,r.size.x-40,92),consent,card)
@@ -683,6 +692,7 @@ func screen_overlay():
 		chip(Rect2(r.position.x,by,110,34),"Chat","resident_chat",true)
 		chip(Rect2(r.position.x+118,by,110,34),"Steer" if starnet.run_active(id) else "Task","key:%d" % KEY_T)
 		chip(Rect2(r.position.x+236,by,110,34),"Tools  ·  Tab","desk_tools",desk_tools_open)
+		chip(Rect2(r.position.x+354,by,120,34),"Queue · %d" % starnet.queued_tasks_for(id).size(),"desk_queue")
 		var scale = r.size.x/640.0
 		var cancel = Rect2(r.position.x+110*scale,r.position.y+171*scale,120,30)
 		if not cancel.intersects(card_box):
@@ -701,6 +711,12 @@ func open_workflow_picker():
 	if starnet.workflow_active():
 		task_note = "A workflow is already running."
 		return
+	screens.workflow_starter.open()
+
+func open_workflow_json_picker():
+	if starnet.workflow_active():
+		task_note = "A workflow is already running."
+		return
 	if workflow_picker==null:
 		workflow_picker = FileDialog.new()
 		workflow_picker.title = "Open an Alderwick workflow"
@@ -711,15 +727,13 @@ func open_workflow_picker():
 		workflow_picker.file_selected.connect(func(path):
 			var file = FileAccess.open(path,FileAccess.READ)
 			if file==null or file.get_length()>1048576:
-				task_note = "Choose a readable workflow JSON file under 1 MB."
+				screens.workflow_starter.import_problem("Choose a readable workflow JSON file under 1 MB.")
 				return
 			var manifest = JSON.parse_string(file.get_as_text())
-			if starnet.WallSchedules.scheduled(manifest):
-				task_note = starnet.schedule_workflow(manifest)
-				if task_note=="": task_note = "Workflow scheduled."
-			else:
-				task_note = starnet.start_workflow(manifest)
-				if task_note=="": task_note = "Workflow started."
+			if manifest==null:
+				screens.workflow_starter.import_problem("That file is not valid JSON.")
+				return
+			screens.workflow_starter.review_manifest(manifest)
 		)
 	workflow_picker.popup_centered_ratio(0.7)
 
@@ -1209,9 +1223,11 @@ func draw_crew_board(rect):
 		label(row.end.x-wide-8,row.position.y+fs(13)+2,word,fs(12),state[1],mono)
 		var detail = starnet.guide.job_for(w.NAMES[i])
 		if detail=="": detail = w.ROLES[i%6]
+		var queued = starnet.queued_tasks_for(i).size()
 		if rec!=null and state[0]!="idle":
 			var seconds = int((rec.get("t1",Time.get_ticks_msec())-rec.get("t0",Time.get_ticks_msec()))/1000.0)
 			detail = "%s  ·  %ds  ·  $%.3f" % [str(rec.prompt).replace("\n"," ").left(24),seconds,rec.usd]
+		if queued>0: detail += "  ·  %d queued" % queued
 		label(row.position.x+24,row.position.y+row.size.y-5,detail,fs(11),"9bb4be",mono,row.size.x-32)
 	if w.agents.size()>fit: label(rect.end.x-150,rect.end.y-6,"PgUp / PgDn  %d–%d of %d" % [board_scroll+1,mini(board_scroll+fit,w.agents.size()),w.agents.size()],fs(11),"7d9ba8",mono)
 
@@ -1325,11 +1341,11 @@ func draw_reader():
 	var buttons = hint_buttons(copy.hint)
 	if copy.get("more","")!="": buttons = hint_buttons(copy.more)+buttons
 	buttons = buttons.filter(func(item): return item[1]!="key:%d" % KEY_ESCAPE)
-	var compact = reader_mode in ["quests","connectors","inbox","memory","history","report","brain","skills"]
+	var compact = reader_mode in ["quests","connectors","inbox","memory","history","report","brain","skills","task_queue","files"]
 	var hidden = []
 	var primary_id = ""
 	if compact and not buttons.is_empty():
-		var preferred = {"quests":KEY_ENTER,"connectors":KEY_C,"inbox":KEY_ENTER,"memory":KEY_R,"history":KEY_DOWN,"report":KEY_B,"brain":KEY_K,"skills":KEY_ENTER}[reader_mode]
+		var preferred = {"quests":KEY_ENTER,"connectors":KEY_C,"inbox":KEY_ENTER,"memory":KEY_R,"history":KEY_DOWN,"report":KEY_B,"brain":KEY_K,"skills":KEY_ENTER,"task_queue":KEY_X,"files":KEY_ENTER}[reader_mode]
 		var chosen = buttons.find_custom(func(item): return item[1]=="key:%d" % preferred)
 		if chosen<0: chosen = 0
 		var primary = buttons[chosen]
@@ -1513,6 +1529,15 @@ func entry_click_input(e):
 
 ## The text box on its own: Esc closes it. True when it took the event.
 func entry_input(e):
+	if task_edit.visible and task_mode=="screen":
+		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
+			var owner = text_owner[0] if not text_owner.is_empty() else screens.get(reader_mode)
+			task_edit.hide()
+			task_mode = "task"
+			text_owner = []
+			if owner!=null and not town_chat.visible and not starnet_panel.visible: show_screen(owner)
+			get_viewport().set_input_as_handled()
+		return true
 	if task_edit.visible and explorer.viewing<0 and not orch_open and not reader_body.visible:
 		if e is InputEventKey and e.pressed and e.keycode==KEY_ESCAPE:
 			task_edit.hide()
@@ -1687,6 +1712,7 @@ func desk_input(e):
 					if desk_card_expanded and desk_card_pages>1:
 						click("card:previous" if e.keycode==KEY_PAGEUP else "card:next")
 				KEY_TAB: desk_tools_open = not desk_tools_open
+				KEY_Q: screens.task_queue.open_for(explorer.viewing)
 				KEY_Y,KEY_N:
 					var rec = starnet.runs.get(explorer.viewing)
 					if rec and rec.get("consent")!=null:
@@ -1750,7 +1776,7 @@ func desk_input(e):
 			var id = hit(e.position)
 			if id=="minimize_desk": minimize_panel("desk","resident desk")
 			elif id=="resident_chat": town_chat.open(explorer.viewing)
-			elif id=="desk_tools": click(id)
+			elif id in ["desk_tools","desk_queue"]: click(id)
 			elif id.begins_with("card:") or id.begins_with("key:"):
 				desk_tools_open = false
 				click(id)

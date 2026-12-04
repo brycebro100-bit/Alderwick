@@ -141,7 +141,7 @@ func gather(controller):
 	var titled = func(status): return quests.filter(func(item): return item.status==status).map(func(item): return item.title.left(80)).slice(-8)
 	return {"playerGoal":state.goal,"steps":state.steps.map(func(step): return {"step":step.text,"done":step.done}),"currentStep":current_step().get("text",""),"previousGuess":state.northStar,"declinedGoals":state.declined,
 		"recentTasks":runs.slice(0,6).map(func(row): return {"resident":row.resident,"task":str(row.title).left(160),"result":str(row.preview).left(200)}),
-		"journal":controller.w.events.slice(0,8).map(func(event): return str(event[1]).left(100)),
+		"journal":controller.w.events.filter(func(e): return not str(e[1]).begins_with("Townsfolk ")).slice(0,8).map(func(event): return str(event[1]).left(100)),
 		"quests":{"open":titled.call("open"),"suggested":titled.call("proposed"),"done":titled.call("done"),"declined":controller.quests.denied.slice(-8)},
 		"disabledSkills":disabled_skills(controller).slice(0,20)}
 

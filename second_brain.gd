@@ -8,10 +8,12 @@ const DB = "core-native/brain.db"
 const PROPOSALS = "core-native/brain_proposals.json"
 const SETTINGS = "core-native/brain.cfg"
 const MAX_PENDING = 50
+const MAX_PENDING_BYTES = 262144
 const DAILY_REFLECTIONS = 10
 
 var core = ""
 var home = "user://"
+var pending_error = ""
 
 func _init(core_folder="",home_folder="user://"):
 	core = core_folder
@@ -97,47 +99,100 @@ static func reflection_prompt(task,answer):
 # ---------- proposals waiting for the player ----------
 
 func pending():
-	var saved = JSON.parse_string(FileAccess.get_file_as_string(path(PROPOSALS))) if FileAccess.file_exists(path(PROPOSALS)) else null
-	return saved.filter(func(row): return row is Dictionary and row.has("subject")) if saved is Array else []
+	pending_error = ""
+	var target = path(PROPOSALS)
+	if not FileAccess.file_exists(target): return []
+	var file = FileAccess.open(target,FileAccess.READ)
+	if file==null or file.get_length()>MAX_PENDING_BYTES:
+		pending_error = "Saved proposals could not be read; the file was left untouched."
+		return []
+	var saved = JSON.parse_string(file.get_as_text())
+	if not valid_pending(saved):
+		pending_error = "Saved proposals are invalid; the file was left untouched."
+		return []
+	return saved
+
+func valid_pending(rows):
+	if not rows is Array or rows.size()>MAX_PENDING: return false
+	for row in rows:
+		if not row is Dictionary or not row.get("subject") is String or not row.get("predicate") is String or not row.get("object") is String:
+			return false
+		if row.subject.strip_edges()=="" or row.subject.length()>80 or row.predicate.strip_edges()=="" or row.predicate.length()>40 or row.object.strip_edges()=="" or row.object.length()>80:
+			return false
+		if not row.get("description","") is String or str(row.get("description","")).length()>240:
+			return false
+		if not row.get("by","") is String or str(row.get("by","")).length()>200 or not row.get("at","") is String or str(row.get("at","")).length()>40:
+			return false
+		if RegEx.create_from_string("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]").search("".join(PackedStringArray([row.subject,row.predicate,row.object])))!=null:
+			return false
+	return true
 
 func save_pending(rows):
-	DirAccess.make_dir_recursive_absolute(real("core-native"))
-	var file = FileAccess.open(path(PROPOSALS),FileAccess.WRITE)
-	if file: file.store_string(JSON.stringify(rows))
+	if not valid_pending(rows):
+		pending_error = "Saved proposals are invalid; no changes were written."
+		return false
+	pending()
+	if pending_error!="": return false
+	var json = JSON.stringify(rows)
+	if json.to_utf8_buffer().size()>MAX_PENDING_BYTES:
+		pending_error = "Saved proposals are too large; no changes were written."
+		return false
+	if DirAccess.make_dir_recursive_absolute(real("core-native"))!=OK:
+		pending_error = "Could not create the proposal folder."
+		return false
+	var absolute = real(PROPOSALS)
+	var temporary = absolute+".tmp"
+	var file = FileAccess.open(temporary,FileAccess.WRITE)
+	if file==null:
+		pending_error = "Could not save proposals."
+		return false
+	file.store_string(json)
+	file.flush()
+	var written = file.get_error()==OK
+	file.close()
+	if not written or DirAccess.rename_absolute(temporary,absolute)!=OK:
+		DirAccess.remove_absolute(temporary)
+		pending_error = "Could not save proposals; existing data was kept."
+		return false
+	pending_error = ""
+	return true
 
 ## Adds a proposal. "" when it was added, else why not.
 func propose(fact,by):
 	var rows = pending()
+	if pending_error!="": return pending_error
 	if rows.size()>=MAX_PENDING: return "There are already %d proposals waiting for the player." % MAX_PENDING
 	var key = "%s|%s|%s" % [fact.subject,fact.predicate,fact.object]
 	if rows.any(func(row): return ("%s|%s|%s" % [row.subject,row.predicate,row.object]).to_lower()==key.to_lower()): return "That is already waiting."
 	rows.append(fact.merged({"by":by,"at":Time.get_datetime_string_from_system()},true))
-	save_pending(rows)
-	return ""
+	return "" if save_pending(rows) else pending_error
 
 func discard(index):
 	var rows = pending()
-	if index<0 or index>=rows.size(): return
+	if pending_error!="": return pending_error
+	if index<0 or index>=rows.size(): return "That proposal is no longer available."
 	rows.remove_at(index)
-	save_pending(rows)
+	return "" if save_pending(rows) else pending_error
 
 func edit(index,line):
 	var rows = pending()
+	if pending_error!="": return pending_error
 	var fact = parse_line(line)
-	if index<0 or index>=rows.size() or fact.is_empty(): return false
+	if index<0 or index>=rows.size(): return "That proposal is no longer available."
+	if fact.is_empty(): return "Not saved. Use: subject | predicate | object | sentence, up to 80 characters for each of the first three."
 	rows[index].merge(fact,true)
-	save_pending(rows)
-	return true
+	return "" if save_pending(rows) else pending_error
 
 ## Moves the proposal into the graph. "" when it worked.
 func keep(index):
 	var rows = pending()
+	if pending_error!="": return pending_error
 	if index<0 or index>=rows.size(): return "Nothing to keep."
 	var fact = rows[index]
 	var added = ask("add",{"facts":[{"subject":fact.subject,"predicate":fact.predicate,"object":fact.object,"description":fact.get("description",""),"source":str(fact.get("by","")),"trust":0.7}]})
 	if added.has("error") or int(added.get("added",0))<1: return str(added.get("error","That fact could not be kept."))
 	rows.remove_at(index)
-	save_pending(rows)
+	if not save_pending(rows): return "Fact was kept, but its proposal remains saved: "+pending_error
 	return ""
 
 # ---------- learning from finished tasks (opt-in, costs a small model call each) ----------

@@ -61,6 +61,15 @@ var saved_skill_preferences = null
 var skill_edit_note = ""
 var routine_edit_note = ""
 var runs = {}
+## Follow-up tasks are saved locally and held for review after a restart.
+const TASK_QUEUE_PATH = "user://resident-task-queues.json"
+const MAX_QUEUED_TASKS_PER_RESIDENT = 10
+const MAX_QUEUED_TASK_LENGTH = 12000
+const MAX_QUEUED_RESIDENTS = 40
+const MAX_TASK_QUEUE_BYTES = 12000000
+var task_queues = {} # stable resident agent ID -> {resident, tasks, error}
+var task_queues_readable = true
+var task_queue_storage_error = ""
 var helpers = preload("res://modules/resident_tasks/model_helpers.gd").new()
 var recap_helpers = preload("res://modules/resident_tasks/recap_helpers.gd").new()
 var streams = []
@@ -97,6 +106,7 @@ var failed_probes = 0
 
 func setup(world):
 	w = world
+	load_task_queues()
 	wall_schedules.load_saved()
 	wall_schedules.runtime = ProjectSettings.globalize_path(core_dir()).path_join("node.exe")
 	connectors.load_saved()
@@ -263,11 +273,18 @@ func _process(dt):
 	if w and w.speed>0:
 		for item in schedule.due(w.seconds,func(row): return row.resident>=-1 and row.resident<w.agents.size() and (engine_for(row.resident)=="native" or connected())):
 			var error = start_run(item.resident,item.task)
-			if error=="": record.scheduled_started(Time.get_unix_time_from_system())
+			if error=="":
+				record.scheduled_started(Time.get_unix_time_from_system())
+				if runs.has(item.resident): runs[item.resident].schedule_id = int(item.id)
+				if not schedule.set_outcome(item.id,"started"):
+					w.log_event("Could not save the latest result for scheduled task #%d." % int(item.id))
+			else:
+				if not schedule.set_outcome(item.id,"skipped",error): w.log_event("Could not save the skipped result for scheduled task #%d." % int(item.id))
 			w.log_event("Scheduled task #%d for %s %s" % [item.id,name_of(item.resident),"started." if error=="" else "skipped today: "+error])
 	for stream in streams.duplicate(): stream.step()
 	sync_delegated_consent()
 	if workflow: workflow.step(self)
+	step_task_queues()
 	inbox.step(connectors)
 	replies.collect()
 	quest_refresh.step(self)
@@ -343,8 +360,28 @@ func adjust_budget_cap(key,direction):
 
 func request_memory(resident_id):
 	var key = NativeMemory.resident_key(name_of(resident_id) if resident_id>=0 else "")
-	var records = NativeMemory.load_all(key).filter(func(item): return item is Dictionary)
-	return records.map(func(item): return {"body":str(item.get("text",""))})
+	var checked = NativeMemory.read_validated(key)
+	var records = checked.items if checked.get("ok",false) else []
+	var shown = []
+	for i in records.size(): shown.append({"storage_index":i,"body":str(records[i].get("text",""))})
+	return shown
+
+func memory_storage_error(resident_id):
+	var key = NativeMemory.resident_key(name_of(resident_id) if resident_id>=0 else "")
+	var checked = NativeMemory.read_validated(key)
+	return str(checked.get("error","")) if not checked.get("ok",false) else ""
+
+func update_memory(resident_id,storage_index,text):
+	var key = NativeMemory.resident_key(name_of(resident_id) if resident_id>=0 else "")
+	return NativeMemory.update_at(key,storage_index,text)
+
+func add_memory(resident_id,text):
+	var key = NativeMemory.resident_key(name_of(resident_id) if resident_id>=0 else "")
+	return NativeMemory.add(key,text,Time.get_datetime_string_from_system(),true)
+
+func forget_memory(resident_id,storage_index):
+	var key = NativeMemory.resident_key(name_of(resident_id) if resident_id>=0 else "")
+	return NativeMemory.forget_at(key,storage_index)
 
 ## A message to the Orchestrator, sent with the last few turns. "" when it was sent, else why not.
 func conversation(resident_id):
@@ -365,16 +402,185 @@ func talk(message,resident_id=-1):
 	if message=="/clear":
 		thread.clear()
 		return "Conversation cleared."
-	var problem = submit_resident_task(resident_id,message if message=="/recap" else thread.prompt_for(message))
-	if problem=="" and message!="/recap":
+	var problem = submit_resident_task(resident_id,message if message=="/recap" else thread.prompt_for(message),true,message)
+	var queued = problem.begins_with("Queued follow-up task")
+	if (problem=="" or queued) and message!="/recap":
 		thread.add("you",message)
-		runs[resident_id].chat_turn = true
-		runs[resident_id].display_prompt = message
+		if not queued:
+			runs[resident_id].chat_turn = true
+			runs[resident_id].display_prompt = message
 	return problem
 
-func submit_resident_task(resident_id, prompt):
-	if prompt.strip_edges() != "/recap": return start_run(resident_id, prompt)
+func submit_resident_task(resident_id, prompt, chat_turn=false, display_prompt=""):
+	if prompt.strip_edges() != "/recap":
+		if resident_id>=0 and (run_active(resident_id) or checkpoint_busy(resident_id) or workflow_active() or task_queues.has(task_queue_key(resident_id))):
+			return enqueue_task(resident_id,prompt,chat_turn,display_prompt)
+		return start_run(resident_id, prompt)
 	return recap_helpers.enqueue(resident_id, name_of(resident_id), run_history(resident_id).runs, Time.get_ticks_msec())
+
+func load_task_queues():
+	if not FileAccess.file_exists(TASK_QUEUE_PATH): return
+	var file = FileAccess.open(TASK_QUEUE_PATH,FileAccess.READ)
+	if file==null or file.get_length()>MAX_TASK_QUEUE_BYTES:
+		task_queues_readable = false
+		task_queue_storage_error = "Saved task queues could not be read; the file was left untouched."
+		return
+	var data = JSON.parse_string(file.get_as_text())
+	if not data is Dictionary or data.get("version")!=1 or not data.get("queues") is Array or data.queues.size()>MAX_QUEUED_RESIDENTS:
+		task_queues_readable = false
+		task_queue_storage_error = "Saved task queues are invalid; the file was left untouched."
+		return
+	var restored = {}
+	for entry in data.queues:
+		if not entry is Dictionary or not entry.get("resident") is String or not entry.get("id") is String or not entry.get("tasks") is Array:
+			task_queues_readable = false
+			task_queue_storage_error = "Saved task queues are invalid; the file was left untouched."
+			return
+		var resident = entry.resident.strip_edges()
+		var id = entry.id
+		if resident=="" or id!="res-"+resident.to_lower().replace(" ","-") or restored.has(id) or entry.tasks.is_empty() or entry.tasks.size()>MAX_QUEUED_TASKS_PER_RESIDENT:
+			task_queues_readable = false
+			task_queue_storage_error = "Saved task queues are invalid; the file was left untouched."
+			return
+		var tasks = []
+		for task in entry.tasks:
+			if not task is Dictionary or not task.get("prompt") is String or task.prompt.strip_edges()=="" or task.prompt.length()>MAX_QUEUED_TASK_LENGTH or not task.get("chat_turn") is bool or not task.get("display_prompt","") is String or str(task.get("display_prompt","")).length()>MAX_QUEUED_TASK_LENGTH:
+				task_queues_readable = false
+				task_queue_storage_error = "Saved task queues are invalid; the file was left untouched."
+				return
+			tasks.append({"prompt":task.prompt,"chat_turn":task.chat_turn,"display_prompt":task.get("display_prompt","")})
+		restored[id] = {"resident":resident,"tasks":tasks,"error":"Saved from a previous session. Press R to resume when ready."}
+	task_queues = restored
+
+func save_task_queues():
+	if not task_queues_readable:
+		task_queue_storage_error = "Saved task queues could not be safely updated; the existing file was left untouched."
+		return false
+	if task_queues.size()>MAX_QUEUED_RESIDENTS: return false
+	var queues = []
+	var ids = task_queues.keys()
+	ids.sort()
+	for id in ids:
+		var queue = task_queues[id]
+		if not queue is Dictionary or not queue.get("resident") is String or not queue.get("tasks") is Array or queue.tasks.is_empty() or queue.tasks.size()>MAX_QUEUED_TASKS_PER_RESIDENT:
+			return false
+		var tasks = []
+		for task in queue.tasks:
+			if not task is Dictionary or not task.get("prompt") is String or task.prompt.strip_edges()=="" or task.prompt.length()>MAX_QUEUED_TASK_LENGTH or not task.get("chat_turn") is bool or str(task.get("display_prompt","")).length()>MAX_QUEUED_TASK_LENGTH:
+				return false
+			tasks.append({"prompt":task.prompt,"chat_turn":task.chat_turn,"display_prompt":str(task.get("display_prompt",""))})
+		queues.append({"id":str(id),"resident":queue.resident,"tasks":tasks})
+	var json = JSON.stringify({"version":1,"queues":queues})
+	if json.to_utf8_buffer().size()>MAX_TASK_QUEUE_BYTES: return false
+	var path = ProjectSettings.globalize_path(TASK_QUEUE_PATH)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file = FileAccess.open(TASK_QUEUE_PATH+".tmp",FileAccess.WRITE)
+	if file==null: return false
+	file.store_string(json)
+	file.flush()
+	var written = file.get_error()==OK
+	file.close()
+	if not written: return false
+	var result = DirAccess.rename_absolute(ProjectSettings.globalize_path(TASK_QUEUE_PATH+".tmp"),path)==OK
+	if result: task_queue_storage_error = ""
+	return result
+
+func task_queue_key(resident_id):
+	return agent_id_of(resident_id)
+
+func queued_tasks_for(resident_id):
+	var queue = task_queues.get(task_queue_key(resident_id),{})
+	if not queue is Dictionary: return []
+	return queue.get("tasks",[]).map(func(item): return str(item.get("display_prompt",item.get("prompt",""))) if item is Dictionary else str(item))
+
+func task_queue_error(resident_id):
+	var queue = task_queues.get(task_queue_key(resident_id),{})
+	if task_queue_storage_error!="": return task_queue_storage_error
+	return str(queue.get("error","")) if queue is Dictionary else ""
+
+func enqueue_task(resident_id,prompt,chat_turn=false,display_prompt=""):
+	if resident_id<0 or resident_id>=w.agents.size(): return "Choose a resident before queuing a task."
+	if not task_queues_readable: return task_queue_storage_error
+	var task = prompt.strip_edges()
+	if task=="": return "Type a task first."
+	if task.length()>MAX_QUEUED_TASK_LENGTH: return "Queued tasks must be 12,000 characters or fewer."
+	var key = task_queue_key(resident_id)
+	if not task_queues.has(key) and task_queues.size()>=MAX_QUEUED_RESIDENTS: return "The saved queues are full. Remove a queue before adding another."
+	var previous = task_queues.duplicate(true)
+	var queue = task_queues.get(key,{"resident":name_of(resident_id),"tasks":[],"error":""})
+	if queue.tasks.size()>=MAX_QUEUED_TASKS_PER_RESIDENT:
+		return "%s's queue is full (%d tasks). Remove one before adding another." % [name_of(resident_id),MAX_QUEUED_TASKS_PER_RESIDENT]
+	queue.tasks.append({"prompt":task,"chat_turn":chat_turn,"display_prompt":str(display_prompt).strip_edges()})
+	task_queues[key] = queue
+	if not save_task_queues():
+		task_queues = previous
+		return "Could not save the follow-up task, so it was not added."
+	if str(queue.get("error",""))!="":
+		return "Queued follow-up task for %s (%d in queue). The queue is paused: open it (Q) and press R to resume." % [name_of(resident_id),queue.tasks.size()]
+	return "Queued follow-up task for %s (%d in queue). It will start when current work finishes." % [name_of(resident_id),queue.tasks.size()]
+
+func remove_queued_task(resident_id,index):
+	var key = task_queue_key(resident_id)
+	var queue = task_queues.get(key,{})
+	if not queue is Dictionary or index<0 or index>=queue.get("tasks",[]).size(): return "That queued task is no longer there."
+	var previous = task_queues.duplicate(true)
+	queue.tasks.remove_at(index)
+	if queue.tasks.is_empty(): task_queues.erase(key)
+	else: task_queues[key] = queue
+	if not save_task_queues(): task_queues = previous; return "Could not save the queue change. The task was kept."
+	return "Removed queued task for %s." % name_of(resident_id)
+
+func clear_queued_tasks(resident_id):
+	var key = task_queue_key(resident_id)
+	if not task_queues.has(key): return "The queue is already empty."
+	var previous = task_queues.duplicate(true)
+	task_queues.erase(key)
+	if not save_task_queues(): task_queues = previous; return "Could not save the queue change. The tasks were kept."
+	return "Cleared %s's queued tasks." % name_of(resident_id)
+
+func retry_queued_tasks(resident_id):
+	var key = task_queue_key(resident_id)
+	if not task_queues.has(key): return "The queue is empty."
+	var previous = task_queues.duplicate(true)
+	var queue = task_queues[key]
+	queue.error = ""
+	task_queues[key] = queue
+	if not save_task_queues(): task_queues = previous; return "Could not save the queue change. It remains paused."
+	return "Will retry when %s is available." % name_of(resident_id)
+
+## Start at most one waiting item per resident. Normal launch_run checks still enforce provider,
+## budget and checkpoint rules; a blocked item stays visible until the player retries it.
+func step_task_queues():
+	if task_queues.is_empty() or workflow_active(): return
+	for key in task_queues.keys():
+		var queue = task_queues.get(key,{})
+		if not queue is Dictionary or queue.get("tasks",[]).is_empty():
+			task_queues.erase(key)
+			save_task_queues()
+			continue
+		var resident_id = find_resident(str(queue.get("resident","")))
+		if resident_id<0 or resident_id>=w.agents.size():
+			queue.error = "Resident %s is not in this town. The saved tasks are being kept." % str(queue.get("resident",""))
+			task_queues[key] = queue
+			continue
+		if run_active(resident_id) or checkpoint_busy(resident_id) or queue.get("error","")!="": continue
+		var item = queue.tasks[0]
+		var prompt = str(item.get("prompt","")) if item is Dictionary else str(item)
+		var problem = start_run(resident_id,prompt)
+		if problem!="":
+			queue.error = problem
+			task_queues[key] = queue
+			continue
+		if item is Dictionary and runs.has(resident_id):
+			runs[resident_id].chat_turn = bool(item.get("chat_turn",false))
+			runs[resident_id].display_prompt = str(item.get("display_prompt",prompt))
+		queue.tasks.pop_front()
+		queue.error = ""
+		if queue.tasks.is_empty(): task_queues.erase(key)
+		else: task_queues[key] = queue
+		if not save_task_queues():
+			task_queue_storage_error = "A queued task started, but the remaining queue could not be saved. Check the queue before restarting."
+		w.log_event("%s started the next queued follow-up task." % name_of(resident_id))
 
 func run_history(resident_id):
 	var resident = name_of(resident_id)
@@ -423,7 +629,7 @@ func toggle_skill(skill):
 
 func schedule_entries():
 	var rows = schedule.items.map(func(item):
-		var description = schedule.describe_item(item,w.NAMES)
+		var description = schedule.describe_item(item,w.NAMES,w.seconds)
 		if not item.get("paused",false) and engine_for(item.resident)=="core" and not connected():
 			description += " · waiting for Node relay"
 		return {"id":int(item.id),"line":description,"paused":item.get("paused",false),"editable":true})
@@ -1008,6 +1214,12 @@ func on_stream_end(s,ok,why):
 		var spoken = s.runner.messages.filter(func(message): return message.role=="assistant")
 		var reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
 		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",chat_reply(rec,reply),s.runner.context)
+	if rec.has("schedule_id"):
+		var outcome = "completed" if rec.status=="done" and rec.get("stopReason","end")=="end" else ("stopped" if rec.status=="done" else rec.status)
+		var detail = str(rec.get("error",""))
+		if detail=="": detail = str(rec.get("stopReason",""))
+		if not schedule.set_outcome(int(rec.schedule_id),outcome,detail):
+			w.log_event("Could not save the final result for scheduled task #%d." % int(rec.schedule_id))
 	if rec.has("helper_id"):
 		helpers.complete(rec.helper_id, rec)
 		return
@@ -1087,7 +1299,7 @@ class NativeStream:
 		rec.output_count = outputs.size()
 		bridge.budget.record_run(runner.payer,str(runner.cfg.model),runner.tokens_in,runner.tokens_out,runner.spent_usd,runner.price.source,
 			runner.stop_reason if runner.stop_reason!="" else runner.status,rec.prompt,rec.text,rec.engine,outputs,
-			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error),rec.runId)
+			runner.tools.deliverable if not outputs.is_empty() else {},str(runner.error),rec.runId,runner.activity_receipts,runner.activity_omitted,runner.tool_count)
 		if runner.status=="done":
 			rec.status = "done"
 			var est = {"local":"free (local)","live":"live price","catalog":"list price","estimate":"rough estimate"}.get(runner.price.source,"")

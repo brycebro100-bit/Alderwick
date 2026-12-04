@@ -22,6 +22,7 @@ static func post_journal(world,author,text) -> bool:
 
 static func journal(world,count) -> String:
 	var lines = PackedStringArray()
-	for event in world.events.slice(0,count):
+	# Townsfolk trades are field-log ambience; they would push the crew's real work out of a resident's view.
+	for event in world.events.filter(func(e): return not str(e[1]).begins_with("Townsfolk ")).slice(0,count):
 		lines.append("%s  %s" % [clock(event[0]),event[1]])
 	return "\n".join(lines) if not lines.is_empty() else "The journal is empty."
