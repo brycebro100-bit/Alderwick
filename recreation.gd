@@ -198,12 +198,7 @@ func update(dt):
 			sessions.erase(k)
 
 func describe(a):
-	if a.leisure=="playing": return VERBS[a.activity]+" with "+w.NAMES[a.partner]+" at "+NAMES[a.activity]
-	if a.leisure=="going": return "Walking to "+NAMES[a.activity]+" to meet "+w.NAMES[a.partner]
-	if a.leisure=="returning": return "Returning to "+w.PLACES[a.place]
-	if a.get("at_desk",false): return w.JOBS[a.place]+" at desk %d in the Hall" % (a.id+1)
-	if a.walk and a.get("heading","")=="desk": return "Walking to the Hall of Orchestration"
-	return "Walking to "+w.PLACES[a.dest] if a.walk else w.JOBS[a.place]+" at "+w.PLACES[a.place]
+	return w.life.describe(a)   # what a resident is doing now is worked out in agent_life.gd
 
 
 func water_surface():

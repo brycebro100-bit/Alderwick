@@ -58,7 +58,7 @@ static func draw(t):
 			t.dot(Vector2(36,y+18),12,t.w.TONES[i%6])
 			t.label(32,y+23,t.w.NAMES[i].left(1),13,"ffffff",t.bold)
 			t.label(58,y+22,t.w.NAMES[i],15,t.INK,t.bold)
-			t.label(t.side-102,y+22,t.w.recreation.VERBS[t.w.agents[i].activity] if t.w.agents[i].leisure=="playing" else ("Walking" if t.w.agents[i].walk else ("At desk" if t.w.agents[i].at_desk else "Working")),13,t.MUTED)
+			t.label(t.side-102,y+22,t.w.life.word(t.w.agents[i]),13,t.MUTED)
 			t.tag(r,id)
 		elif t.tab==3:
 			var sysname = systems[i][0]
@@ -178,7 +178,7 @@ static func draw_map(t,systems):
 		t.tag(Rect2(left+wide-43,y,43,39),"close")
 		if who:
 			var a = t.w.agents[t.selected]
-			t.label(left+15,y+71,t.w.recreation.describe(a),14)
+			t.label(left+15,y+71,t.w.life.describe(a),14)
 			t.chip(Rect2(left+15,y+77,105,28),"Unfollow" if t.w.follow==t.selected else "Follow agent","follow",t.w.follow==t.selected)
 			t.chip(Rect2(left+126,y+77,92,28),"View PC","viewpc")
 		else:

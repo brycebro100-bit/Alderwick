@@ -14,6 +14,10 @@ Alderwick combines a town interface with resident agents, task history, tools, a
 
 ## Features
 
+- Residents follow real task state: working at Hall desks, signaling when they need you, and roaming when free.
+- Ordinary townsfolk run the lab trades, factory stations, and leisure games.
+- Shared walking eases speed, turns smoothly, rounds corners, and makes room for other walkers.
+
 - Home screen with quick actions for starting work, checking live tasks, answering requests, and reviewing results.
 - A **Latest result** line on Home shows the most recent finished task (Orchestrator or resident): who, the goal, Finished / Failed with the reason / Cancelled, and how long ago. Choose it, or press **L**, to open the chat where the full answer is. Before anything has finished it says so.
 - With two or more tasks running, **Check progress** names who is working (for example "Orchestrator and Mira working") and opens the Orchestrator console with the whole crew board. One running task still opens straight to its desk.

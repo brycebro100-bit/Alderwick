@@ -33,11 +33,12 @@ func _draw():
 	if w and agent_id<w.agents.size(): paint(self,Rect2(Vector2.ZERO,size),w,w.agents[agent_id])
 
 static func state(a):
-	if a.get("works")!=null: return ["IN THE WORKS",Color("ff9b5e")]
-	if a.get("leisure","")=="playing": return ["ON BREAK",VIOLET]
-	if a.walk: return ["EN ROUTE",AMBER]
-	if a.get("at_desk",false): return ["AT DESK",GREEN]
-	return ["ON SITE",CYAN]
+	var L = a.get("life",{})
+	var want = L.get("want","idle")
+	if want=="needs": return ["NEEDS YOU",AMBER]
+	if want=="work": return ["WORKING" if a.get("at_desk",false) else "TO DESK",GREEN]
+	if L.get("chat")!=null: return ["CHATTING",VIOLET]
+	return ["STROLLING" if a.walk else "FREE",CYAN]
 
 static func rbox(ci,r,fill,radius,edge=Color(0,0,0,0)):
 	var key = str(fill)+str(radius)+str(edge)
@@ -72,7 +73,7 @@ static func paint(ci,r,w,a,content_bottom=INF):
 	if run and not (run.status in ["starting","running"]) and w.seconds-run.started>900: run = null
 	if run:
 		var live = run.status in ["starting","running"]
-		st = ["TASK " + ("RUN" if live else run.status.to_upper().left(6)), GREEN if live else (CYAN if run.status in ["done","completed"] else Color("ff8a7a"))]
+		st = ["NEEDS YOU", AMBER] if run.get("consent")!=null else ["TASK " + ("RUN" if live else run.status.to_upper().left(6)), GREEN if live else (CYAN if run.status in ["done","completed"] else Color("ff8a7a"))]
 	var linked = sn.agent_for(a.id) if sn and sn.native_ready() else null
 	var tone = Color(w.TONES[a.id%6])
 	var name = w.NAMES[a.id]
@@ -95,21 +96,14 @@ static func paint(ci,r,w,a,content_bottom=INF):
 	# Current task card with progress ring.
 	rbox(ci,R.call(14,56,300,142),PANEL,int(8*s),EDGE)
 	ci.draw_string(mono,P.call(26,74),"CURRENT TASK",HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(10),MUTED)
-	var job = w.JOBS[a.place]
-	if a.get("works")!=null:
-		var fb = w.factory.blocks.get(a.works)
-		job = "Running the "+(w.ROLES[fb.role] if fb else "")+" workstation"
-	elif a.get("leisure","")=="playing": job = w.recreation.VERBS[a.activity]+" with "+w.NAMES[a.partner]
-	elif a.walk: job = "Heading to "+("the Hall of Orchestration" if a.get("heading","")=="desk" else w.PLACES[a.dest])
+	var job = w.life.describe(a)
 	if run: job = run.prompt
 	ci.draw_multiline_string(bold,P.call(26,96),job,HORIZONTAL_ALIGNMENT_LEFT,190*s,fs.call(15),2,TEXT)
-	var where = "Hall of Orchestration · desk %d" % (a.id+1) if a.get("at_desk",false) else w.PLACES[a.place]
+	var where = "Hall of Orchestration · desk %d" % (a.id+1) if a.get("at_desk",false) else "Out in town"
 	ci.draw_string(sans,P.call(26,140),where,HORIZONTAL_ALIGNMENT_LEFT,200*s,fs.call(11),MUTED)
 	var p = 0.0
-	if not a.walk and a.get("leisure","")=="": p = clampf(1.0-a.wait/maxf(a.get("wait_total",12.0),0.1),0,1)
 	if run: p = 1.0 if not (run.status in ["starting","running"]) else 0.15+0.1*sin(t*3.0)
-	var eta = 0 if a.walk else int(maxf(a.wait,0)*1.7)
-	var eta_text = ("ETA  %02d:%02d" % [eta/60,eta%60]) if p>0 else "ETA  --:--"
+	var eta_text = "ETA  --:--"
 	if run: eta_text = "SPEND  $%.4f" % run.usd
 	ci.draw_string(mono,P.call(26,162),eta_text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(11),AMBER)
 	ci.draw_string(mono,P.call(26,182),"DONE TODAY  %d" % a.get("done",0),HORIZONTAL_ALIGNMENT_LEFT,-1,fs.call(11),TEXT)

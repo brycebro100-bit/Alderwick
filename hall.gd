@@ -34,13 +34,6 @@ var consoles = {}  # agent id -> [[time, text, colour], ...]
 var sample_time = 0.0
 var last_event = null
 var rng = RandomNumberGenerator.new()
-const STREAM = [
-	["route sector-%d dispatch ... ok","sort inbound queue: %d items","notify field team %d","roster checksum 0x%x verified"],
-	["compile rotor_core_%d ... ok","run test suite: %d passed","torque sim step %d converged","flash firmware v1.%d"],
-	["draft bulletin section %d","translate -> %d locales","schedule broadcast slot %d","spellcheck pass: 0 issues (%d words)"],
-	["index field note #%d","cross-ref archive shard %d","embed %d vectors","summarize report %d -> 3 bullets"],
-	["render concept frame %d","palette pass %d complete","export board v%d","vectorize sketch layer %d"],
-	["reconcile order #%d","ledger delta +%d credits","invoice batch %d sent","forecast q%d updated"]]
 
 static func layout(n):
 	n = clampi(n,1,MAX_DESKS)
@@ -393,17 +386,8 @@ func throne():
 func feed(a):
 	var lines = []
 	lines.append("%s  //  %s" % [w.NAMES[a.id].to_upper(),w.ROLES[a.id%6].to_upper()])
-	var status = ""
-	var p = 0.0
-	if a.get("leisure","")=="playing": status = "ON BREAK  -  "+w.recreation.VERBS[a.activity]
-	elif a.get("at_desk",false): status = "AT DESK  -  "+w.JOBS[a.place]
-	elif a.walk: status = "EN ROUTE  -  "+("Hall of Orchestration" if a.get("heading","")=="desk" else w.PLACES[a.dest])
-	else: status = "ON SITE  -  "+w.JOBS[a.place]+" @ "+w.PLACES[a.place]
-	if not a.walk and a.get("leisure","")=="":
-		p = clampf(1.0-a.wait/maxf(a.get("wait_total",12.0),0.1),0,1)
-	lines.append(status)
-	var filled = int(p*20)
-	lines.append("TASK [%s%s] %d%%" % ["#".repeat(filled),"-".repeat(20-filled),int(p*100)])
+	lines.append(w.life.describe(a).to_upper())
+	lines.append("TASK  "+{"work":"running","needs":"waiting for you","idle":"none"}[w.life.want_of(a)])
 	lines.append("")
 	var shown = 0
 	for e in w.events:
@@ -412,12 +396,11 @@ func feed(a):
 			var minutes = 540+int(e[0]*1.7)
 			lines.append("> %02d:%02d  %s" % [int(minutes/60.0)%24,minutes%60,e[1]])
 			shown += 1
-	if shown==0: lines.append("> awaiting first log entry...")
-	return ["\n".join(lines),p]
+	if shown==0: lines.append("> nothing logged yet")
+	return "\n".join(lines)
 
 func status_line(a):
-	var f = feed(a)
-	return f[0].split("\n")[1]+"   ("+str(int(f[1]*100))+"%)"
+	return w.life.describe(a)
 
 func console_line(id,text,colour):
 	if not consoles.has(id): consoles[id] = []
@@ -425,10 +408,8 @@ func console_line(id,text,colour):
 	if consoles[id].size()>12: consoles[id].pop_front()
 
 func throughput(a):
-	if a.get("leisure","")=="playing": return 4.0+rng.randf()*4
-	if a.walk: return 10.0+rng.randf()*8
-	if a.get("at_desk",false): return clampf(62+28*sin(w.seconds*0.7+a.id)+rng.randf_range(-10,10),5,100)
-	return clampf(42+18*sin(w.seconds*0.5+a.id*2)+rng.randf_range(-8,8),5,100)
+	if w.life.want_of(a)=="idle": return 0.0   # nothing is running for a free resident
+	return clampf(62+28*sin(w.seconds*0.7+a.id)+rng.randf_range(-10,10),5,100)
 
 func update(dt):
 	# Data: throughput samples, a typing stream at desks, and journal events mirrored into consoles.
@@ -439,10 +420,6 @@ func update(dt):
 			if not history.has(a.id): history[a.id] = []
 			history[a.id].append(throughput(a))
 			if history[a.id].size()>HISTORY: history[a.id].pop_front()
-			var busy = a.get("at_desk",false) or (not a.walk and a.get("leisure","")=="")
-			if busy and rng.randf()<(0.55 if a.at_desk else 0.2):
-				var lines = STREAM[a.place]
-				console_line(a.id,lines[rng.randi()%lines.size()] % rng.randi_range(2,999),Color("9fe8c0"))
 	if not w.events.is_empty() and w.events[0]!=last_event:
 		var fresh = []
 		for e in w.events:
