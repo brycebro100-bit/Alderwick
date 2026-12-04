@@ -3,12 +3,13 @@ extends "res://modules/screens/screen.gd"
 
 const TaskWorkflow = preload("res://task_workflow.gd")
 const NativeBudget = preload("res://native_budget.gd")
+const ReviewPanel = preload("res://panel.gd")
 const WORKFLOW_LIBRARY_PATH = "user://core-native/workflow-library.json"
 const WORKFLOW_LIBRARY_LIMIT = 20
 const WORKFLOW_LIBRARY_FILE_LIMIT = 1048576
 const WORKFLOW_MANIFEST_LIMIT = 262144
 const WORKFLOW_NAME_LIMIT = 48
-const PATTERNS = ["Research then review", "Draft then edit", "Custom handoff sequence", "Saved workflows"]
+const PATTERNS = ["Research then review", "Draft then edit", "Custom handoff sequence", "Saved workflows", "Review panel"]
 const GOALS = [
 	["Research this goal using current, reliable sources. Cross-check important claims and produce a concise brief with links. Goal: ",
 		"Review the handed-off research for factual support, source quality, missing context, and clarity. Check important claims against the supplied links where possible, then return an improved brief and note unresolved uncertainty. Goal: "],
@@ -43,6 +44,9 @@ var schedule_choice = 0
 var scheduled_manifest = {}
 var scheduled_trigger_label = ""
 var schedule_added = false
+var panel_members = []
+var panel_purpose = 0
+var panel_question = ""
 
 func keys(): return [KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER,KEY_I,KEY_B,KEY_P,KEY_S,KEY_A,KEY_D,KEY_Y,KEY_N,KEY_T]
 
@@ -70,6 +74,9 @@ func open(text=""):
 	scheduled_manifest = {}
 	scheduled_trigger_label = ""
 	schedule_added = false
+	panel_members = []
+	panel_purpose = 0
+	panel_question = ""
 	return super(text)
 
 func resident_ids():
@@ -101,6 +108,14 @@ func ask_goal():
 	stage = "goal"
 	ask("What should this two-resident workflow accomplish? Up to 10,000 characters.",goal,"goal")
 
+func ask_panel_question():
+	stage = "panel_question"
+	ask("What should the panel answer? Up to 10,000 characters.",panel_question,"panel_question")
+
+func start_panel():
+	var problem = starnet.panel.start(starnet,panel_members,ReviewPanel.PURPOSES.keys()[panel_purpose],panel_question)
+	note = problem if problem!="" else "ReviewPanel started: every member answers alone, then reads the others and votes."
+
 func ask_budget(return_stage="review"):
 	budget_return_stage = return_stage
 	stage = "budget"
@@ -120,6 +135,10 @@ func entry(text,tag):
 			note = "Keep the goal to 10,000 characters so both generated steps fit the workflow limit."
 			return
 		ask_budget()
+	elif tag=="panel_question":
+		panel_question = text.strip_edges()
+		stage = "panel_review" if panel_question!="" else "panel_question"
+		note = "Review the panel. Starting spends each member's normal run budget twice." if panel_question!="" else "Enter a question first."
 	elif tag=="budget":
 		var value = text.strip_edges()
 		if not RegEx.create_from_string("^\\$?\\d+(?:\\.\\d{1,4})?$").search(value):
@@ -190,7 +209,11 @@ func key(code):
 					saved_index = 0
 					load_workflow_library()
 				elif resident_ids().is_empty(): note = "Recruit at least one resident to build a workflow."
-				elif pattern_index<2 and resident_ids().size()<2: note = "Recruit at least two residents for the selected workflow pattern."
+				elif (pattern_index<2 or pattern_index==4) and resident_ids().size()<2: note = "Recruit at least two residents for the selected workflow pattern."
+				elif pattern_index==4:
+					panel_members = []
+					stage = "panel_pick"
+					resident_choice = 0
 				elif pattern_index==2:
 					custom_steps = []
 					custom_choice = 0
@@ -225,6 +248,26 @@ func key(code):
 			if code==KEY_S: start_guided()
 			elif code==KEY_A: ask_save_workflow()
 			elif code==KEY_B: ask_budget()
+		"panel_pick":
+			var people = resident_ids()
+			if code in [KEY_UP,KEY_DOWN]: resident_choice = clampi(resident_choice+(-1 if code==KEY_UP else 1),0,people.size()-1)
+			elif code in [KEY_ENTER,KEY_KP_ENTER]:
+				if panel_members.has(people[resident_choice]): panel_members.erase(people[resident_choice])
+				elif panel_members.size()<3: panel_members.append(people[resident_choice])
+			elif code==KEY_S:
+				if panel_members.size()<2: note = "Mark 2 or 3 residents with Enter first."
+				else: stage = "panel_purpose"
+			elif code==KEY_B: stage = "pattern"
+		"panel_purpose":
+			if code in [KEY_UP,KEY_DOWN]: panel_purpose = posmod(panel_purpose+(-1 if code==KEY_UP else 1),ReviewPanel.PURPOSES.size())
+			elif code in [KEY_ENTER,KEY_KP_ENTER]: ask_panel_question()
+			elif code==KEY_B: stage = "panel_pick"
+		"panel_question":
+			if code in [KEY_ENTER,KEY_KP_ENTER]: ask_panel_question()
+			elif code==KEY_B: stage = "panel_purpose"
+		"panel_review":
+			if code==KEY_S: start_panel()
+			elif code==KEY_B: ask_panel_question()
 		"custom_resident":
 			var people = resident_ids()
 			if code in [KEY_UP,KEY_DOWN]: resident_choice = clampi(resident_choice+(-1 if code==KEY_UP else 1),0,people.size()-1)
@@ -576,6 +619,21 @@ func copy():
 			var manifest = guided_manifest()
 			body = "Pattern: %s\nGoal: %s\n\n1. %s\n   %s\n\n2. %s receives step 1's result\n   %s\n\nBudget: %s\n\nThe first task's cost can bring total workflow spend above the workflow cap. Existing per-run and daily caps remain active." % [PATTERNS[pattern_index],goal,starnet.name_of(first_resident),manifest.steps[0].task,starnet.name_of(second_resident),manifest.steps[1].task,budget_line(max_usd)]
 			hint = "I   Import JSON     Esc   Close" if started else "A   Save     S   Start workflow     B   Change budget     I   Import JSON"
+		"panel_pick":
+			var people = resident_ids()
+			body = "Mark 2 or 3 residents for the panel.\n\n"
+			for i in people.size(): body += "%s [%s] %s\n" % ["▶" if i==resident_choice else "·","x" if panel_members.has(people[i]) else " ",starnet.name_of(people[i])]
+			hint = "↑ / ↓   Choose resident     Enter   Mark     S   Continue     B   Back"
+		"panel_purpose":
+			body = "What is the panel for?\n\n"
+			for i in ReviewPanel.PURPOSES.size(): body += "%s %s\n" % ["▶" if i==panel_purpose else "·",ReviewPanel.PURPOSES.keys()[i]]
+			hint = "↑ / ↓   Choose     Enter   Continue     B   Back"
+		"panel_question":
+			body = "Enter the question for the panel."
+			hint = "Enter   Enter question     B   Back"
+		"panel_review":
+			body = "Review panel · %s\nMembers: %s\n\nQuestion: %s\n\n%s\n\n%s" % [ReviewPanel.PURPOSES.keys()[panel_purpose],", ".join(panel_members.map(func(id): return starnet.name_of(id))),panel_question,starnet.panel.status_line(),budget_line(0)]
+			hint = "S   Start panel     B   Change question     Esc   Close"
 		"custom_resident":
 			var people = resident_ids()
 			body = "Choose a resident for step %d of up to 20.\n\n" % (custom_steps.size()+1)
