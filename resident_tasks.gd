@@ -1300,7 +1300,7 @@ func learn_from_run(row,done=Callable(),reply=""):
 		helpers.next_id += 1
 		var problem = launch_run(target,prompt,false,SecondBrain.lesson_system(),id)
 		if problem!="": return problem
-		brain_jobs[id] = {"who":who,"done":done}
+		brain_jobs[id] = {"who":who,"done":done,"row":row}
 	row.lessons = true
 	budget.save_ledger()
 	if reply!="": return lesson_note(brain.propose_lessons(reply,who))
@@ -1316,7 +1316,12 @@ func step_brain():
 		var made = 0
 		if brain_jobs[id] is Dictionary:
 			var job = brain_jobs[id]
-			var note = lesson_note(brain.propose_lessons(rec.text,job.who)) if rec.status in ["done","completed"] else "Could not read the lessons: "+str(rec.error if rec.error!="" else rec.status)
+			var ok = rec.status in ["done","completed"]
+			var note = lesson_note(brain.propose_lessons(rec.text,job.who)) if ok else "Could not read the lessons: "+str(rec.error if rec.error!="" else rec.status)+". Press E to try again."
+			if not ok:
+				# A failed lesson call must not use up the run's one review.
+				job.row.lessons = false
+				budget.save_ledger()
 			if job.done.is_valid(): job.done.call(note)
 			brain_jobs.erase(id)
 			continue
