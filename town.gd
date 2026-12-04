@@ -101,7 +101,7 @@ const SCREENS = {"companion":preload("res://modules/screens/companion.gd"),"home
 	"catalog":preload("res://modules/screens/catalog.gd"),"inbox":preload("res://modules/screens/inbox.gd"),
 	"quests":preload("res://modules/screens/quests.gd"),"jobs":preload("res://modules/screens/jobs.gd"),
 	"night_drafts":preload("res://modules/screens/night_drafts.gd"),"features":preload("res://modules/screens/features.gd"),"briefing":preload("res://modules/screens/briefing.gd"),"needs":preload("res://modules/screens/needs.gd"),
-	"workflow_starter":preload("res://modules/screens/workflow_starter.gd"),"task_queue":preload("res://modules/screens/task_queue.gd"),"files":preload("res://modules/screens/files.gd")}
+	"workflow_starter":preload("res://modules/screens/workflow_starter.gd"),"task_queue":preload("res://modules/screens/task_queue.gd"),"grants":preload("res://modules/screens/grants.gd"),"files":preload("res://modules/screens/files.gd")}
 var screens = {}       # reader_mode -> its screen object
 var text_owner = []    # [screen, tag] while a screen waits for typed text
 
@@ -580,12 +580,13 @@ func click(id):
 	elif id.begins_with("key:"):
 		reader_more_open = false
 		press(int(id.substr(4)))
-	elif id in ["card:yes","card:no"]:
+	elif id in ["card:yes","card:no","card:always"]:
 		# A card that just appeared under the pointer must not be answered by a click meant for something else.
 		var target = explorer.viewing if explorer.viewing>=0 and not orch_open else starnet.console_resident()
 		var rec = starnet.runs.get(target)
 		if rec and rec.get("consent")!=null and is_same(rec.consent,card_seen) and Time.get_ticks_msec()-card_since>=500:
-			press(KEY_Y if id=="card:yes" else KEY_N)
+			if id=="card:always": starnet.answer_consent(target,"always")
+			else: press(KEY_Y if id=="card:yes" else KEY_N)
 	elif id.begins_with("crew:"): screens.history.open_for(int(id.substr(5)))
 	elif id.begins_with("sched:"):
 		var entries = starnet.schedule_entries()
@@ -647,7 +648,7 @@ func screen_overlay():
 		card.height = card.head+card.lines.size()*line_height+10
 		card_paginated = true
 	if card and (card_preview or card_paginated and desk_card_page<desk_card_pages-1):
-		card.buttons = card.buttons.filter(func(item): return item[1]!="card:yes")
+		card.buttons = card.buttons.filter(func(item): return item[1] not in ["card:yes","card:always"])
 		card.buttons_width = 0.0
 		for item in card.buttons: card.buttons_width += bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,fs(14)).x+24
 	var card_bottom = r.end.y-12
@@ -1264,6 +1265,10 @@ func approval_card(consent,width):
 	var cache_key = [title,remaining,width,points,consent.tool]
 	if cache_key==approval_cache_key: return approval_cache.duplicate(true)
 	var buttons = [["Y  Answer" if consent.tool=="brief.ask" else "Y  Allow","card:yes"],["N  Deny","card:no"]]
+	if consent.tool!="brief.ask":
+		if starnet.grants.refused(consent.tool): remaining += "
+Always is not available for this action."
+		else: buttons.insert(1,["Always","card:always"])
 	var buttons_width = 0.0
 	for item in buttons: buttons_width += bold.get_string_size(item[0],HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+24
 	var titles = wrapped_lines(title,(width-buttons_width-48)*0.92,points)
