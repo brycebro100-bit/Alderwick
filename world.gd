@@ -32,6 +32,7 @@ var groves = preload("res://groves.gd").new()
 var hall = preload("res://hall.gd").new()
 var factory = preload("res://factory.gd").new()
 var core = preload("res://core.gd").new()
+var walker = preload("res://walker.gd").new()
 var starnet
 var quality = 0
 var fortress
@@ -327,6 +328,7 @@ func spawn_agent(i):
 	var a = {"id":i,"node":n,"body":body,"person":person,"place":i%6,"dest":i%6,"path":[],"walk":false,"wait":6.0+i%12,"wait_total":6.0+i%12,"phase":i*1.32,"trips":0,"at_desk":false,"heading":"","done":0,"works":null,"works_ready":false}
 	n.position = entrance(i%6)+Vector3(stand_offset(i),0,0)
 	agents.append(a)
+	walker.register(a)
 	# Odd residents (outside the three seeded leisure pairs) open the day at their Hall desk;
 	# hall.rebuild() moves anyone with at_desk onto their seat.
 	if i%2==1 and not i in [1,7]:  # 0-2 and 6-8 open the day in leisure pairs
@@ -349,32 +351,24 @@ func tick(dt):
 			factory.pose_worker(a,dt)
 			continue
 		if a.walk:
-			var target = a.path[0]
-			var direction = target-a.node.position
-			if direction.length()>0.03:
-				a.node.rotation.y = atan2(direction.x,direction.z)
-			a.node.position = a.node.position.move_toward(target,dt*(1.23+(a.id%3)*0.12))
-			if a.node.position.distance_to(target)<0.02:
-				a.path.pop_front()
-				if a.path.is_empty():
-					a.walk = false
-					if a.get("leisure","")!="":
-						recreation.arrive(a)
-						continue
-					if a.heading=="desk":
-						a.at_desk = true
-						a.heading = ""
-						a.wait = 26.0+(a.id*5+a.trips)%11  # long desk shifts keep the Hall busy
-						a.wait_total = a.wait
-						a.node.rotation.y = PI
-						log_event(NAMES[a.id]+" signed in at desk %d in the Hall." % (a.id+1))
-						continue
+			if walker.step(a,dt,1.23+(a.id%3)*0.12):
+				if a.get("leisure","")!="":
+					recreation.arrive(a)
+					continue
+				if a.heading=="desk":
+					a.at_desk = true
 					a.heading = ""
-					a.place = a.dest
-					a.wait = 10.0+(a.id*3+a.trips)%13
+					a.wait = 26.0+(a.id*5+a.trips)%11  # long desk shifts keep the Hall busy
 					a.wait_total = a.wait
-					a.node.rotation.y = 0
-					log_event(NAMES[a.id]+" arrived at "+PLACES[a.place]+".")
+					a.node.rotation.y = PI
+					log_event(NAMES[a.id]+" signed in at desk %d in the Hall." % (a.id+1))
+					continue
+				a.heading = ""
+				a.place = a.dest
+				a.wait = 10.0+(a.id*3+a.trips)%13
+				a.wait_total = a.wait
+				a.node.rotation.y = 0
+				log_event(NAMES[a.id]+" arrived at "+PLACES[a.place]+".")
 		elif a.get("leisure","")=="" and not a.get("break_ready",false):
 			a.wait -= dt
 			if a.wait<=0:
