@@ -1032,12 +1032,15 @@ func chat_reply(rec,reply):
 
 ## One plain line for the field log that says what ended and where to look next.
 func end_message(name,rec):
-	var goal = str(rec.get("display_prompt",rec.prompt)).strip_edges().replace("\n"," ")
-	goal = goal.left(40).strip_edges()+("…" if goal.length()>40 else "")
-	if STOPPED_EARLY.has(rec.get("stopReason","")) and rec.status in ["done","completed"]: return "%s stopped early on %s: %s. See Home (F2)." % [name,goal,STOPPED_EARLY[rec.stopReason]]
-	if rec.status=="done" or rec.status=="completed": return "%s finished: %s. See Home (F2)." % [name,goal]
-	if rec.status=="cancelled": return "%s stopped: %s. See Home (F2)." % [name,goal]
-	var why = str(rec.error if rec.error!="" else rec.status).strip_edges().replace("\n"," ").left(80)
+	# Scheduled and restored runs may carry no prompt or error, so every field is read with a fallback.
+	var goal = str(rec.get("display_prompt",rec.get("prompt",""))).strip_edges().replace("\n"," ")
+	goal = goal.left(40).strip_edges()+("…" if goal.length()>40 else "") if goal!="" else "a task"
+	var status = str(rec.get("status",""))
+	if STOPPED_EARLY.has(rec.get("stopReason","")) and status in ["done","completed"]: return "%s stopped early on %s: %s. See Home (F2)." % [name,goal,STOPPED_EARLY[rec.stopReason]]
+	if status=="done" or status=="completed": return "%s finished: %s. See Home (F2)." % [name,goal]
+	if status=="cancelled": return "%s stopped: %s. See Home (F2)." % [name,goal]
+	var error = str(rec.get("error",""))
+	var why = (error if error!="" else status).strip_edges().replace("\n"," ").left(80)
 	return "%s could not finish %s: %s. Open Home (F2) to try again." % [name,goal,why.trim_suffix(".")]
 
 ## When the player allows it, a finished task is read once by a model that proposes lasting facts for the second brain.
