@@ -59,11 +59,25 @@ func run():
  sn.budget.outputs.runs = [{"output_key":"fixture","resident":"Orchestrator","deliverable":{"title":"Weekly report","summary":"Ready"},"artifacts":[]}]
  home.open()
  check("Produced deliverable appears in Outputs and Home",t.screens.outputs.rows().any(func(row): return row.title=="Weekly report") and home.summary().outputs==1)
- # TODO(flow-impl): assert the Latest result card and changed multi-run progress behavior once their API is available.
+ sn.budget.ledger.runs = [{"resident":"Orchestrator","title":"Prepare the weekly report","end":"end","ts":Time.get_unix_time_from_system()*1000.0}]
+ home.open()
+ check("Latest result finds chat-only completion",home.summary().latest.goal=="Prepare the weekly report" and home.summary().latest.outcome=="Finished")
+ home.key(KEY_L)
+ check("Latest result opens the conversation",t.town_chat.visible and t.town_chat.recipient==-1)
+ t.town_chat.dismiss()
+ sn.runs[-1] = {"resident":-1,"status":"running","consent":null}
+ sn.runs[0] = {"resident":0,"status":"running","consent":null}
+ home.open()
+ check("Multiple tasks name both workers",home.working_caption(home.summary().active)=="Orchestrator and %s working" % sn.name_of(0))
+ home.key(KEY_2)
+ check("Multiple tasks open the crew console",t.orch_open and t.explorer.viewing==-1)
+ check("Empty successful reply is explained",sn.chat_reply({"status":"done"},"").contains("no written answer"))
+ check("Finish log points to Home",sn.end_message("Orchestrator",{"status":"done","prompt":"Prepare report"}).contains("See Home (F2)"))
  print("Goal flow checks finished: ",failures," failure(s)")
  stage.queue_free()
  for i in 3: await process_frame
  quit(1 if failures else 0)
+
 
 
 
