@@ -1265,11 +1265,44 @@ func reflect_on(rec):
 		brain_jobs[id] = rec.agent
 		w.log_event("The second brain is reading %s's finished task for lasting facts." % rec.agent)
 
+## A failed or badly rated run, read once for lessons the player can keep. Returns the note to show.
+## `reply` stands in for the model call (tests); `done` is called later with the result note.
+func learn_from_run(row,done=Callable(),reply=""):
+	var who = str(row.get("resident",""))
+	var rating = float(row.get("rating",0))
+	if not (row.get("end","")=="error" or str(row.get("problem",""))!="" or (rating>0 and rating<=2)): return "Only a failed or low-rated run can be reviewed."
+	if row.get("lessons",false): return "Already asked about this run."
+	if brain.pending().size()>=brain.MAX_PENDING: return "The Second Brain already has %d proposals waiting." % brain.MAX_PENDING
+	var text = str(row.get("preview","")) if str(row.get("problem",""))=="" else str(row.get("problem",""))+"\n"+str(row.get("preview",""))
+	var prompt = SecondBrain.lesson_prompt(row.get("title",""),text,rating)
+	var target = find_resident(who)
+	if target==-2: return "%s is no longer in the crew." % who
+	if reply=="":
+		if not brain.spend_reflection(): return "Today's reading limit (%d) is used up." % brain.DAILY_REFLECTIONS
+		var id = helpers.next_id
+		helpers.next_id += 1
+		var problem = launch_run(target,prompt,false,SecondBrain.lesson_system(),id)
+		if problem!="": return problem
+		brain_jobs[id] = {"who":who,"done":done}
+	row.lessons = true
+	budget.save_ledger()
+	if reply!="": return lesson_note(brain.propose_lessons(reply,who))
+	return "Asked %s what to do differently…" % who
+
+func lesson_note(made):
+	return "%d lesson%s waiting in Second Brain (K to keep)" % [made,"" if made==1 else "s"] if made>0 else "No new lessons to keep."
+
 func step_brain():
 	for id in brain_jobs.keys():
 		if not helpers.finished.has(id): continue
 		var rec = helpers.finished[id]
 		var made = 0
+		if brain_jobs[id] is Dictionary:
+			var job = brain_jobs[id]
+			var note = lesson_note(brain.propose_lessons(rec.text,job.who)) if rec.status in ["done","completed"] else "Could not read the lessons: "+str(rec.error if rec.error!="" else rec.status)
+			if job.done.is_valid(): job.done.call(note)
+			brain_jobs.erase(id)
+			continue
 		if rec.status in ["done","completed"]:
 			for fact in SecondBrain.parse_reflection(rec.text):
 				if brain.propose(fact,brain_jobs[id])=="": made += 1
