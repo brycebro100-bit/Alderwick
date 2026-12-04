@@ -142,3 +142,7 @@ func finish():
 	report = save_report()
 	note = "Review panel finished: %s.%s" % [tally()," Report: "+report if report!="" else " The report could not be saved."]
 	controller.w.log_event("Review panel finished: %s." % tally())
+	# A zero-cost ledger run is how the Outputs library learns about a file.
+	if report!="":
+		var title = "Review panel: "+question.replace("\n"," ").left(60)
+		controller.budget.record_run("Orchestrator","panel",0,0,0.0,"panel","end",title,tally(),"native",[{"path":report}],{"title":title,"summary":tally()})
