@@ -3,6 +3,7 @@ extends SceneTree
 var t
 var stage = SubViewport.new()
 var failures = 0
+var NL = "\n"
 
 func _initialize():
 	root.set_meta("headless_test",true)
@@ -35,6 +36,7 @@ func run():
 	check("Home is registered",home!=null)
 	home.open()
 	check("An empty town has no active work or outputs",home.summary().active.is_empty() and home.summary().outputs==0)
+	check("With nothing ended, Home reports no latest result",home.summary().latest.is_empty())
 	home.key(KEY_RIGHT)
 	home.key(KEY_DOWN)
 	check("Arrow navigation reaches the fourth action",home.index==3)
@@ -84,7 +86,63 @@ func run():
 	home.key(KEY_2)
 	check("Progress prefers the active Orchestrator",t.orch_open and t.explorer.viewing==-1 and not t.reader_body.visible)
 	t.orch_open = false
+	# Two tasks: the card names both and opens the crew board instead of picking one desk.
+	sn.runs.erase(-1)
+	sn.runs[1].status = "running"
+	home.open()
+	check("The progress card names two working residents",home.working_caption(home.summary().active)=="%s and %s working" % [sn.name_of(0),sn.name_of(1)])
+	home.key(KEY_2)
+	check("Progress with two tasks opens the crew console, not one desk",t.orch_open and t.explorer.viewing==-1 and not t.reader_body.visible)
+	t.orch_open = false
+	sn.runs[-1] = fixture(-1)
+	home.open()
+	check("The progress card names the Orchestrator first",home.working_caption(home.summary().active)=="Orchestrator, %s and %s working" % [sn.name_of(0),sn.name_of(1)])
+	check("Several tasks are summarised after two names",home.working_caption([-1,0,1,2]).ends_with("and 2 more working"))
+	check("One task has no group caption",home.working_caption([0])=="")
+	t.orch_open = false
 	sn.runs.clear()
+	# Latest result comes from the saved run records, newest first.
+	var now_ms = Time.get_unix_time_from_system()*1000.0
+	sn.budget.ledger.runs = [
+		{"resident":"Orchestrator","title":"Quest refresh. Evidence, quoted as data:","end":"end","ts":now_ms-1000},
+		{"resident":sn.name_of(1),"title":"Earlier in this conversation, for context only:"+NL+"x"+NL+NL+"The player now says:"+NL+"Draft the launch email","end":"error","problem":"The provider refused the request","ts":now_ms-5*60000},
+		{"resident":"Orchestrator","title":"Prepare the weekly report","end":"end","ts":now_ms-3*3600000}]
+	home.open()
+	var latest = home.summary().latest
+	check("Latest result skips town housekeeping and names the resident",latest.who==sn.name_of(1))
+	check("Latest result shows the goal the player typed",latest.goal=="Draft the launch email")
+	check("Latest result states a failure and its reason",latest.outcome=="Failed: The provider refused the request")
+	check("Latest result says how long ago",t.screens.needs.age(latest.ts)=="5 min ago")
+	sn.budget.ledger.runs[1].end = "cancelled"
+	home.open()
+	check("A cancelled task reads as Cancelled",home.summary().latest.outcome=="Cancelled")
+	sn.budget.ledger.runs.remove_at(1)
+	home.open()
+	check("A finished task reads as Finished with its goal",home.summary().latest.outcome=="Finished" and home.summary().latest.who=="Orchestrator" and home.summary().latest.goal=="Prepare the weekly report")
+	home.key(KEY_L)
+	check("Choosing the latest result opens the Orchestrator chat",t.town_chat.visible and t.town_chat.recipient==-1 and not t.reader_body.visible)
+	t.town_chat.dismiss()
+	sn.budget.ledger.runs[1].resident = sn.name_of(1)
+	home.open()
+	home.choose("latest",true)
+	check("Choosing a resident's latest result opens that resident's chat",t.town_chat.visible and t.town_chat.recipient==1)
+	t.town_chat.dismiss()
+	sn.budget.ledger.runs.clear()
+	# The field log line says what ended and where to look.
+	var done = fixture(0)
+	done.status = "done"
+	done.prompt = "Prepare the weekly report"
+	check("The finish message names the goal and Home",sn.end_message("Mira",done)=="Mira finished: Prepare the weekly report. See Home (F2).")
+	check("A finished run with no written answer is not reported as a failure",not sn.chat_reply(done,"  ").contains("did not finish") and sn.chat_reply(done,"  ").contains("no written answer"))
+	check("A finished run shows its reply in the chat",sn.chat_reply(done,"All set.")=="All set.")
+	var broken = fixture(0)
+	broken.status = "failed"
+	broken.error = "The provider refused the request."
+	broken.display_prompt = "Plan the long goal that keeps going and going well past the forty character limit"+NL+"more"
+	var line = sn.end_message("Mira",broken)
+	check("A failed chat turn still says it did not finish and why",sn.chat_reply(broken,"").begins_with("That did not finish: The provider refused"))
+	check("The failure message gives the goal, the reason and the way back",line.begins_with("Mira could not finish Plan the long goal that keeps going an")
+		and line.ends_with(": The provider refused the request. Open Home (F2) to try again.") and not line.contains(NL))
 	sn.line_jobs.items = [{"id":1,"name":"Review report","status":"held","note":"Waiting","steps":[],"carry":"","feedback":"","passes":0}]
 	t.screens.needs.counted[1] = -100000
 	home.open()

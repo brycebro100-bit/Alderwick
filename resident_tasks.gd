@@ -1006,7 +1006,7 @@ func on_stream_end(s,ok,why):
 	if rec.get("chat_turn",false):
 		var spoken = s.runner.messages.filter(func(message): return message.role=="assistant")
 		var reply = str(spoken[-1].content) if not spoken.is_empty() else str(rec.text)
-		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",reply if rec.status=="done" and reply.strip_edges()!="" else "That did not finish: %s" % (rec.error if rec.error!="" else rec.status),s.runner.context)
+		conversation(rec.resident).add("orchestrator" if rec.resident<0 else "resident",chat_reply(rec,reply),s.runner.context)
 	if rec.has("helper_id"):
 		helpers.complete(rec.helper_id, rec)
 		return
@@ -1021,10 +1021,22 @@ func on_stream_end(s,ok,why):
 		# Only the answer: text written before a tool call stays on screen.
 		var said = s.runner.messages.filter(func(message): return message.role=="assistant")
 		if not said.is_empty(): read_out(str(said[-1].content))
-	if rec.status=="done" or rec.status=="completed":
-		w.log_event("%s finished a task ($%.3f, %d tools)." % [name,rec.usd,rec.tools])
-	else: w.log_event("%s's task ended: %s" % [name,(rec.error if rec.error!="" else rec.status).left(80)])
+	w.log_event(end_message(name,rec))
 	reflect_on(rec)
+
+## What the conversation shows when a chat turn ends. A finished run with nothing written is not a failure.
+func chat_reply(rec,reply):
+	if rec.status=="done": return reply if reply.strip_edges()!="" else "That finished, but with no written answer. Check this resident's saved outputs and the field log."
+	return "That did not finish: %s" % (rec.error if rec.error!="" else rec.status)
+
+## One plain line for the field log that says what ended and where to look next.
+func end_message(name,rec):
+	var goal = str(rec.get("display_prompt",rec.prompt)).strip_edges().replace("\n"," ")
+	goal = goal.left(40).strip_edges()+("…" if goal.length()>40 else "")
+	if rec.status=="done" or rec.status=="completed": return "%s finished: %s. See Home (F2)." % [name,goal]
+	if rec.status=="cancelled": return "%s stopped: %s. See Home (F2)." % [name,goal]
+	var why = str(rec.error if rec.error!="" else rec.status).strip_edges().replace("\n"," ").left(80)
+	return "%s could not finish %s: %s. Open Home (F2) to try again." % [name,goal,why.trim_suffix(".")]
 
 ## When the player allows it, a finished task is read once by a model that proposes lasting facts for the second brain.
 func reflect_on(rec):
